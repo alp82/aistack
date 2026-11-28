@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.6](https://github.com/alp82/aistack/compare/cli-v0.20.5...cli-v0.20.6) (2026-11-28)
+
+
+### Bug Fixes
+
+* **cli:** sync every Codex, Grok Build, pi and opencode account ([cefd916](https://github.com/alp82/aistack/commit/cefd916f905451bf3290f2cf46e7d764de9bb7b1))
+
 ## [0.20.5](https://github.com/alp82/aistack/compare/cli-v0.20.4...cli-v0.20.5) (2026-11-27)
 
 
