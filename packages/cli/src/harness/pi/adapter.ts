@@ -38,7 +38,7 @@ export const piAdapter: HarnessAdapter = {
 
 	async detect(opts: HarnessDetectOptions): Promise<boolean> {
 		return hasRecentFile(
-			opts.roots ?? sessionRoots(),
+			opts.roots ?? (await sessionRoots()),
 			isSessionFile,
 			opts.sinceMs,
 		);
@@ -53,6 +53,7 @@ export const piAdapter: HarnessAdapter = {
 		return {
 			aggregate,
 			stats,
+			scanComplete: stats.sourceDiscoveryComplete !== false,
 			workflow: aggregate.workflow.finish(),
 			workflowLocal: aggregate.workflowLocal,
 		};

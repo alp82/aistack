@@ -23,6 +23,7 @@ import path from "node:path";
 import readline from "node:readline";
 
 import { asNum, asObj, asStr } from "../shared/aggregate.js";
+import { discoverHomes, type HomeDiscovery } from "../shared/homes.js";
 import { emptyScanStats, type ScanStats } from "../shared/window.js";
 import {
 	type Aggregate,
@@ -42,22 +43,30 @@ import {
  */
 export const MAX_SESSION_VERSION = 3;
 
-/** `PI_CODING_AGENT_DIR` honored, `~/.pi/agent` the default - mirrors pi. */
-export function piAgentDir(): string {
-	return (
-		process.env.PI_CODING_AGENT_DIR || path.join(homedir(), ".pi", "agent")
-	);
-}
-
 /**
+ * Every pi session folder on this machine: `~/.pi/agent/sessions`, the one
+ * under `$PI_CODING_AGENT_DIR` and `$PI_CODING_AGENT_SESSION_DIR`. The
+ * variables add a folder and never hide the default one (see `discoverHomes`).
+ *
  * Only `sessions/` is read - `auth.json` (credentials), `settings.json` and
  * the ACP session map live beside it and are out of bounds. A run started
  * with `--session-dir` writes outside every discoverable root and is
  * invisible, which is silence - the direction #40 permits.
  */
-export function sessionRoots(): string[] {
-	const override = process.env.PI_CODING_AGENT_SESSION_DIR;
-	return [override || path.join(piAgentDir(), "sessions")];
+export async function discoverSessionRoots(): Promise<HomeDiscovery> {
+	const agentDir = process.env.PI_CODING_AGENT_DIR?.trim();
+	return discoverHomes({
+		defaults: [path.join(homedir(), ".pi", "agent", "sessions")],
+		configured: [
+			agentDir ? path.join(agentDir, "sessions") : undefined,
+			process.env.PI_CODING_AGENT_SESSION_DIR,
+		],
+		remember: "pi-mono",
+	});
+}
+
+export async function sessionRoots(): Promise<string[]> {
+	return (await discoverSessionRoots()).homes;
 }
 
 /**
@@ -107,7 +116,11 @@ export async function scan(
 	// one per scan, not one per file.
 	const fold = createFoldState();
 
-	for (const root of opts.roots ?? sessionRoots()) {
+	const discovery = opts.roots
+		? { homes: opts.roots, complete: true }
+		: await discoverSessionRoots();
+	stats.sourceDiscoveryComplete = discovery.complete;
+	for (const root of discovery.homes) {
 		if (!(await exists(root))) continue;
 		for await (const file of walkSessions(root)) {
 			stats.filesFound++;

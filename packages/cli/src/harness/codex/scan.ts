@@ -11,7 +11,7 @@ import { traceError } from "../../trace.js";
 // thrown, because the error object carries the absolute path.
 
 import { type createReadStream, type Dirent, readFileSync } from "node:fs";
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -20,6 +20,7 @@ import * as zlib from "node:zlib";
 import { parse as parseToml } from "smol-toml";
 
 import { asObj, asStr } from "../shared/aggregate.js";
+import { discoverHomes, type HomeDiscovery } from "../shared/homes.js";
 import { emptyScanStats, type ScanStats } from "../shared/window.js";
 import {
 	type Aggregate,
@@ -28,9 +29,19 @@ import {
 	noteConfiguredMcpServers,
 } from "./analyzer.js";
 
-/** `$CODEX_HOME` honored, `~/.codex` the default - mirrors the Codex source. */
-export function codexHome(): string {
-	return process.env.CODEX_HOME || path.join(homedir(), ".codex");
+/**
+ * Every Codex home on this machine: `~/.codex`, `$CODEX_HOME` and each
+ * `~/.codex*` sibling a second account lives in. `$CODEX_HOME` adds a home and
+ * never hides the others (see `discoverHomes`).
+ */
+export async function discoverCodexHomes(): Promise<HomeDiscovery> {
+	const home = homedir();
+	return discoverHomes({
+		defaults: [path.join(home, ".codex")],
+		configured: [process.env.CODEX_HOME],
+		siblings: [{ parent: home, prefix: ".codex" }],
+		remember: "codex",
+	});
 }
 
 /**
@@ -39,8 +50,10 @@ export function codexHome(): string {
  * window makes old ones irrelevant anyway. `history.jsonl` is raw prompts and
  * is out of bounds entirely.
  */
-export function rolloutRoots(): string[] {
-	return [path.join(codexHome(), "sessions")];
+export async function rolloutRoots(): Promise<string[]> {
+	return (await discoverCodexHomes()).homes.map((home) =>
+		path.join(home, "sessions"),
+	);
 }
 
 const ROLLOUT_RE = /^rollout-.*\.jsonl(\.zst)?$/;
@@ -87,7 +100,7 @@ export type ScanOptions = {
 	onProgress?: (files: number) => void;
 	/** Override the discovered roots. Tests only. */
 	roots?: string[];
-	/** Override the config.toml path. Tests only. */
+	/** Override the config.toml paths. Tests only. */
 	configFile?: string;
 	/** Override the stream factory. Tests only; bytes still use the real decoder. */
 	readStreamImpl?: typeof createReadStream;
@@ -123,78 +136,87 @@ export async function scanWindows(
 		...window,
 		stats: emptyScanStats(),
 	}));
-	const visited = new Set<string>();
-	for (const root of opts.roots ?? rolloutRoots()) {
+	const discovery = opts.roots
+		? { homes: [], complete: true }
+		: await discoverCodexHomes();
+	for (const { stats } of targets)
+		stats.sourceDiscoveryComplete = discovery.complete;
+	const roots =
+		opts.roots ?? discovery.homes.map((home) => path.join(home, "sessions"));
+	// A rollout's name carries its session id, so the same name under two homes
+	// is one session copied when a second account was set up. Rollouts only
+	// grow, so the longest copy holds every response the shorter one has. The
+	// plain and compressed siblings of one rollout share the key as well.
+	const chosen = new Map<
+		string,
+		{ root: string; file: string; size: number; mtimeMs?: number }
+	>();
+	for (const root of roots) {
 		if (!(await exists(root))) continue;
 		for await (const file of walkRollouts(root)) {
 			for (const { stats } of targets) stats.filesFound++;
-			let resolved: string;
+			let size = -1;
+			let mtimeMs: number | undefined;
 			try {
-				resolved = await realpath(file);
+				const st = await stat(file);
+				size = st.size;
+				mtimeMs = st.mtimeMs;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
-					traceError("codex rollout path resolution", error, "warn");
-				resolved = file;
+					traceError("codex rollout stat", error, "warn");
 			}
-			// Plain and compressed siblings can coexist during Codex compression.
-			const dedupKey = resolved.endsWith(".zst")
-				? resolved.slice(0, -4)
-				: resolved;
-			if (visited.has(dedupKey)) {
+			const key = path.basename(file).replace(/\.zst$/, "");
+			const held = chosen.get(key);
+			if (held) {
 				for (const { stats } of targets) stats.filesSkippedAsDuplicate++;
-				continue;
+				if (size <= held.size) continue;
 			}
-			visited.add(dedupKey);
-			let mtimeMs: number | undefined;
-			if (targets.some((target) => target.sinceMs !== undefined)) {
-				try {
-					mtimeMs = (await stat(file)).mtimeMs;
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
-						traceError("codex rollout stat", error, "warn");
-				}
+			chosen.set(key, { root, file, size, mtimeMs });
+		}
+	}
+	for (const { root, file, mtimeMs } of chosen.values()) {
+		const eligible = targets.filter((target) => {
+			if (
+				mtimeMs !== undefined &&
+				target.sinceMs !== undefined &&
+				mtimeMs < target.sinceMs
+			) {
+				target.stats.filesSkippedByMtime++;
+				return false;
 			}
-			const eligible = targets.filter((target) => {
-				if (
-					mtimeMs !== undefined &&
-					target.sinceMs !== undefined &&
-					mtimeMs < target.sinceMs
-				) {
-					target.stats.filesSkippedByMtime++;
-					return false;
-				}
-				return true;
-			});
-			if (!eligible.length) continue;
-			for (const { aggregate, stats, onProgress } of eligible) {
-				aggregate.files++;
-				stats.filesRead++;
-				if (aggregate.files % 20 === 0) onProgress?.(aggregate.files);
-			}
-			const outcome = await ingestWithRetry(eligible, file, opts);
-			for (const { stats } of eligible) {
-				if (!outcome.ok) {
-					stats.filesUnreadable++;
-					stats.filesRead--;
-					if (outcome.reason === "zstd-unsupported")
-						stats.filesZstdUnsupported++;
-					stats.unreadableFiles.push({
-						path: path.relative(root, file),
-						reason: outcome.reason,
-					});
-				} else if (!outcome.genuine) {
-					stats.filesForeign++;
-					stats.filesRead--;
-					stats.foreignOriginators.set(
-						outcome.originator,
-						(stats.foreignOriginators.get(outcome.originator) ?? 0) + 1,
-					);
-				}
+			return true;
+		});
+		if (!eligible.length) continue;
+		for (const { aggregate, stats, onProgress } of eligible) {
+			aggregate.files++;
+			stats.filesRead++;
+			if (aggregate.files % 20 === 0) onProgress?.(aggregate.files);
+		}
+		const outcome = await ingestWithRetry(eligible, file, opts);
+		for (const { stats } of eligible) {
+			if (!outcome.ok) {
+				stats.filesUnreadable++;
+				stats.filesRead--;
+				if (outcome.reason === "zstd-unsupported") stats.filesZstdUnsupported++;
+				stats.unreadableFiles.push({
+					path: path.relative(root, file),
+					reason: outcome.reason,
+				});
+			} else if (!outcome.genuine) {
+				stats.filesForeign++;
+				stats.filesRead--;
+				stats.foreignOriginators.set(
+					outcome.originator,
+					(stats.foreignOriginators.get(outcome.originator) ?? 0) + 1,
+				);
 			}
 		}
 	}
+	const configFiles = opts.configFile
+		? [opts.configFile]
+		: discovery.homes.map((home) => path.join(home, "config.toml"));
 	for (const { aggregate } of targets)
-		readConfiguredMcpServers(aggregate, opts.configFile);
+		for (const file of configFiles) readConfiguredMcpServers(aggregate, file);
 	return targets.map((target) => target.stats);
 }
 
@@ -435,11 +457,10 @@ async function classifyRollout(
 
 /**
  * The static half of the MCP inventory (#66 decision 3): `[mcp_servers.*]`
- * in `~/.codex/config.toml`. Unreadable or absent config is silence, not an
+ * in each home's `config.toml`. Unreadable or absent config is silence, not an
  * error - the observed half stands on its own.
  */
-function readConfiguredMcpServers(agg: Aggregate, configFile?: string): void {
-	const file = configFile ?? path.join(codexHome(), "config.toml");
+function readConfiguredMcpServers(agg: Aggregate, file: string): void {
 	let names: string[] = [];
 	try {
 		const parsed = parseToml(readFileSync(file, "utf8"));

@@ -342,6 +342,9 @@ describe("stageSync", () => {
 					}),
 				);
 			}
+			// Every Grok home is scanned, so pin HOME as well: the real ~/.grok
+			// must not join the fixture.
+			vi.stubEnv("HOME", home);
 			vi.stubEnv("GROK_HOME", home);
 			const staged = await stageSync(
 				deps({
@@ -400,6 +403,9 @@ describe("stageSync", () => {
 					})),
 				}),
 			);
+			// Every Grok home is scanned, so pin HOME as well: the real ~/.grok
+			// must not join the fixture.
+			vi.stubEnv("HOME", home);
 			vi.stubEnv("GROK_HOME", home);
 			const input = deps({
 				adaptersImpl: () => [grokAdapter],

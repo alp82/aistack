@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { finalize } from "../shared/aggregate.js";
 import { createAggregate } from "./analyzer.js";
-import { isSessionFile, scan, sessionRoots } from "./scan.js";
+import { isSessionFile, scan } from "./scan.js";
 
 const TS = "2026-07-20T12:00:00.000Z";
 const TS_MS = Date.parse(TS);
@@ -86,26 +86,6 @@ describe("isSessionFile", () => {
 		expect(isSessionFile("notes.jsonl")).toBe(false);
 		expect(isSessionFile("rollout-2026-07-20.jsonl")).toBe(false);
 		expect(isSessionFile(FILE_A.replace(".jsonl", ".json"))).toBe(false);
-	});
-});
-
-describe("sessionRoots", () => {
-	it("honors PI_CODING_AGENT_SESSION_DIR over PI_CODING_AGENT_DIR over the default", () => {
-		const prevDir = process.env.PI_CODING_AGENT_DIR;
-		const prevSess = process.env.PI_CODING_AGENT_SESSION_DIR;
-		try {
-			process.env.PI_CODING_AGENT_DIR = "/custom/agent";
-			delete process.env.PI_CODING_AGENT_SESSION_DIR;
-			expect(sessionRoots()).toEqual([join("/custom/agent", "sessions")]);
-			process.env.PI_CODING_AGENT_SESSION_DIR = "/custom/sessions";
-			expect(sessionRoots()).toEqual(["/custom/sessions"]);
-		} finally {
-			if (prevDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-			else process.env.PI_CODING_AGENT_DIR = prevDir;
-			if (prevSess === undefined)
-				delete process.env.PI_CODING_AGENT_SESSION_DIR;
-			else process.env.PI_CODING_AGENT_SESSION_DIR = prevSess;
-		}
 	});
 });
 

@@ -49,7 +49,7 @@ export const codexAdapter: HarnessAdapter = {
 
 	async detect(opts: HarnessDetectOptions): Promise<boolean> {
 		return hasRecentFile(
-			opts.roots ?? rolloutRoots(),
+			opts.roots ?? (await rolloutRoots()),
 			isRolloutFile,
 			opts.sinceMs,
 		);
@@ -64,6 +64,7 @@ export const codexAdapter: HarnessAdapter = {
 		return {
 			aggregate,
 			stats,
+			scanComplete: stats.sourceDiscoveryComplete !== false,
 			workflow: aggregate.workflow.finish(),
 			workflowLocal: aggregate.workflowLocal,
 		};
@@ -78,6 +79,7 @@ export const codexAdapter: HarnessAdapter = {
 		return windows.map(({ aggregate }, index) => ({
 			aggregate,
 			stats: stats[index],
+			scanComplete: stats[index].sourceDiscoveryComplete !== false,
 			workflow: aggregate.workflow.finish(),
 			workflowLocal: aggregate.workflowLocal,
 		}));

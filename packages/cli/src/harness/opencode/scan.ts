@@ -16,10 +16,11 @@ import { traceError } from "../../trace.js";
 // a node:sqlite error message carries the DB path.
 
 import { readFileSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { discoverHomes, type HomeDiscovery } from "../shared/homes.js";
 import { emptyScanStats, type ScanStats } from "../shared/window.js";
 import {
 	type Aggregate,
@@ -40,16 +41,23 @@ import {
  */
 export const OPENCODE_MIGRATION_CEILING = 20260622202450;
 
-/** `$XDG_DATA_HOME/opencode` or `~/.local/share/opencode` - opencode's own rule. */
-export function opencodeDataDirs(): string[] {
-	const xdg = process.env.XDG_DATA_HOME;
-	const base = xdg || path.join(homedir(), ".local", "share");
-	return [path.join(base, "opencode")];
+/**
+ * `~/.local/share/opencode` and `$XDG_DATA_HOME/opencode` - opencode's own
+ * rule. A relocated data home adds a folder and never hides the default one
+ * (see `discoverHomes`).
+ */
+export async function opencodeDataDirs(): Promise<HomeDiscovery> {
+	const xdg = process.env.XDG_DATA_HOME?.trim();
+	return discoverHomes({
+		defaults: [path.join(homedir(), ".local", "share", "opencode")],
+		configured: [xdg ? path.join(xdg, "opencode") : undefined],
+		remember: "opencode",
+	});
 }
 
 /**
  * The store is `opencode.db` on release channels, `opencode-<channel>.db`
- * otherwise, and `$OPENCODE_DB` overrides both. WAL siblings (`-wal`,
+ * otherwise, and `$OPENCODE_DB` names another. WAL siblings (`-wal`,
  * `-shm`) are opened by SQLite itself, never listed as stores.
  */
 function isStoreFile(basename: string): boolean {
@@ -57,8 +65,6 @@ function isStoreFile(basename: string): boolean {
 }
 
 async function dbFilesIn(root: string): Promise<string[]> {
-	const override = process.env.OPENCODE_DB;
-	if (override) return [override];
 	try {
 		const entries = await readdir(root, { withFileTypes: true });
 		return entries
@@ -70,6 +76,44 @@ async function dbFilesIn(root: string): Promise<string[]> {
 			traceError("opencode database discovery", error, "warn");
 		return [];
 	}
+}
+
+/**
+ * Every store on this machine, each once. `$OPENCODE_DB` names one more store
+ * beside the discovered ones: the shell that set it is one account of several.
+ * One store reached by two paths is read once; the fold's message-id dedup
+ * covers a store copied for a second account.
+ */
+async function storeFiles(roots?: string[]): Promise<string[]> {
+	const dirs = roots ?? (await opencodeDataDirs()).homes;
+	const candidates: string[] = [];
+	for (const root of dirs) candidates.push(...(await dbFilesIn(root)));
+	const override = roots ? undefined : process.env.OPENCODE_DB?.trim();
+	// opencode resolves a relative override under the active data home.
+	if (override)
+		candidates.push(
+			path.resolve(
+				process.env.XDG_DATA_HOME?.trim() ||
+					path.join(homedir(), ".local", "share"),
+				"opencode",
+				override,
+			),
+		);
+	const files: string[] = [];
+	const seen = new Set<string>();
+	for (const file of candidates) {
+		let key = file;
+		try {
+			key = await realpath(file);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
+				traceError("opencode database path resolution", error, "warn");
+		}
+		if (seen.has(key)) continue;
+		seen.add(key);
+		files.push(file);
+	}
+	return files;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,24 +185,22 @@ export async function scan(
 	const state = createDbFoldState();
 	readConfiguredMcpServers(agg, state, opts.configFile);
 
-	for (const root of opts.roots ?? opencodeDataDirs()) {
-		for (const file of await dbFilesIn(root)) {
-			stats.filesFound++;
-			agg.files++;
-			try {
-				if (open === null) throw readError("sqlite-unsupported");
-				readDb(agg, state, open, file, sinceMs);
-				stats.filesRead++;
-			} catch (e) {
-				traceError("opencode database read", e);
-				stats.filesUnreadable++;
-				stats.unreadableFiles.push({
-					path: path.basename(file),
-					reason: errorClass(e),
-				});
-			}
-			if (opts.onProgress) opts.onProgress(stats.filesFound);
+	for (const file of await storeFiles(opts.roots)) {
+		stats.filesFound++;
+		agg.files++;
+		try {
+			if (open === null) throw readError("sqlite-unsupported");
+			readDb(agg, state, open, file, sinceMs);
+			stats.filesRead++;
+		} catch (e) {
+			traceError("opencode database read", e);
+			stats.filesUnreadable++;
+			stats.unreadableFiles.push({
+				path: path.basename(file),
+				reason: errorClass(e),
+			});
 		}
+		if (opts.onProgress) opts.onProgress(stats.filesFound);
 	}
 	return stats;
 }
@@ -466,31 +508,29 @@ export async function detectOpencode(opts: {
 	const open = await loadSqlite();
 	if (open === null) return false;
 
-	for (const root of opts.roots ?? opencodeDataDirs()) {
-		for (const file of await dbFilesIn(root)) {
-			if (!(await exists(file))) continue;
-			let db: SqliteDb | null = null;
+	for (const file of await storeFiles(opts.roots)) {
+		if (!(await exists(file))) continue;
+		let db: SqliteDb | null = null;
+		try {
+			db = open(file);
+			checkMigrationCeiling(db);
+			const probe = (table: string) =>
+				db
+					?.prepare(
+						`select 1 as hit from ${table} where time_created >= ? limit 1`,
+					)
+					.get(opts.sinceMs) !== undefined;
+			if (probe("message") || probe("session_message")) return true;
+		} catch (error) {
+			traceError("opencode detection", error, "warn");
+			/* unreadable or foreign DB - not detection */
+		} finally {
 			try {
-				db = open(file);
-				checkMigrationCeiling(db);
-				const probe = (table: string) =>
-					db
-						?.prepare(
-							`select 1 as hit from ${table} where time_created >= ? limit 1`,
-						)
-						.get(opts.sinceMs) !== undefined;
-				if (probe("message") || probe("session_message")) return true;
+				db?.close();
 			} catch (error) {
-				traceError("opencode detection", error, "warn");
-				/* unreadable or foreign DB - not detection */
-			} finally {
-				try {
-					db?.close();
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
-						traceError("opencode source stat", error, "warn");
-					/* ignore */
-				}
+				if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
+					traceError("opencode source stat", error, "warn");
+				/* ignore */
 			}
 		}
 	}

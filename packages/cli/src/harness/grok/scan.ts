@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { parse as parseToml } from "smol-toml";
 import { trace, traceError } from "../../trace.js";
 import { asObj, asStr, countsTotal } from "../shared/aggregate.js";
+import { discoverHomes, type HomeDiscovery } from "../shared/homes.js";
 import { emptyScanStats, type ScanStats } from "../shared/window.js";
 import type { Aggregate } from "./analyzer.js";
 import {
@@ -19,13 +20,39 @@ import {
 } from "./analyzer.js";
 import { retainedContextCalls } from "./context.js";
 
-export function sessionRoots(): string[] {
-	return [
-		path.join(
-			process.env.GROK_HOME || path.join(homedir(), ".grok"),
-			"sessions",
-		),
-	];
+/**
+ * Every Grok Build home on this machine: `~/.grok`, `$GROK_HOME` and each
+ * `~/.grok*` sibling. `$GROK_HOME` adds a home and never hides the others
+ * (see `discoverHomes`).
+ */
+export async function discoverGrokHomes(): Promise<HomeDiscovery> {
+	const home = homedir();
+	return discoverHomes({
+		defaults: [path.join(home, ".grok")],
+		configured: [process.env.GROK_HOME],
+		siblings: [{ parent: home, prefix: ".grok" }],
+		remember: "grok-build",
+	});
+}
+
+export async function sessionRoots(): Promise<string[]> {
+	return (await discoverGrokHomes()).homes.map((home) =>
+		path.join(home, "sessions"),
+	);
+}
+
+/** Bytes of a session's evidence files: the fullest copy of a session wins. */
+async function evidenceBytes(dir: string): Promise<number> {
+	let total = 0;
+	for (const name of ["usage.json", "updates.jsonl", "events.jsonl"]) {
+		try {
+			total += (await stat(path.join(dir, name))).size;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
+				traceError("grok evidence stat", error, "warn");
+		}
+	}
+	return total;
 }
 
 export const isGrokEvidenceFile = (name: string): boolean =>
@@ -199,19 +226,44 @@ export async function scanWindows(
 			{ precedence: number; rows: UsageContribution[] }
 		>(),
 	}));
-	let complete = true;
-	for (const root of opts.roots ?? sessionRoots()) {
+	const discovery = opts.roots
+		? { homes: [], complete: true }
+		: await discoverGrokHomes();
+	let complete = discovery.complete;
+	const roots =
+		opts.roots ?? discovery.homes.map((home) => path.join(home, "sessions"));
+	// A session copied into a second home (when that account was set up) sits at
+	// the same workspace/session path under each. Read the copy holding the most
+	// evidence and skip the others, so neither its usage nor its workflow events
+	// count twice.
+	const listed = new Map<string, SessionDirectory[] | null>();
+	const fullest = new Map<string, { dir: string; bytes: number }>();
+	for (const root of roots) {
+		const dirs = await directories(root);
+		listed.set(root, dirs);
+		for (const { dir } of dirs ?? []) {
+			const key = path.relative(root, dir);
+			const bytes = await evidenceBytes(dir);
+			const held = fullest.get(key);
+			if (!held || bytes > held.bytes) fullest.set(key, { dir, bytes });
+		}
+	}
+	for (const root of roots) {
 		const aliases = await modelAliasesForRoot(root);
 		const contextSessions = new Map<
 			string,
 			{ projectDir?: string; parentSession?: string }
 		>();
-		const dirs = await directories(root);
-		if (dirs === null) {
+		const dirs = listed.get(root);
+		if (!dirs) {
 			complete = false;
 			continue;
 		}
 		for (const { dir, cwd } of dirs) {
+			if (fullest.get(path.relative(root, dir))?.dir !== dir) {
+				stats.filesSkippedAsDuplicate++;
+				continue;
+			}
 			let entries: Dirent[];
 			try {
 				entries = await readdir(dir, { withFileTypes: true });

@@ -15,9 +15,9 @@ export const GROK_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
 export const grokAdapter: HarnessAdapter = {
 	name: GROK_HARNESS_NAME,
 	builtinTools: GROK_BUILTIN_TOOLS,
-	detect: (opts) =>
+	detect: async (opts) =>
 		hasRecentFile(
-			opts.roots ?? sessionRoots(),
+			opts.roots ?? (await sessionRoots()),
 			isGrokEvidenceFile,
 			opts.sinceMs,
 		),
