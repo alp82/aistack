@@ -500,7 +500,11 @@ export function createHarnessWorkflowReducer(
 				const cells = eventCells.get(date) ?? new Map<string, number>();
 				bump(cells, `${at.getUTCDay()}:${at.getUTCHours()}`);
 				eventCells.set(date, cells);
-				if (["WebSearch", "web_search", "websearch"].includes(observation.tool))
+				if (
+					["WebSearch", "web_search", "websearch", "search_web"].includes(
+						observation.tool,
+					)
+				)
 					bump(webSearchesByDate, date);
 			} else if (observation.type === "response") {
 				const responseId =
@@ -936,7 +940,8 @@ export function createHarnessWorkflowReducer(
 				harness === "claude-code" ||
 				harness === "opencode" ||
 				harness === "grok-build" ||
-				harness === "cursor";
+				harness === "cursor" ||
+				harness === "antigravity";
 
 			const asRows = (map: Map<string, number>) => {
 				const safe = new Map<string, number>();

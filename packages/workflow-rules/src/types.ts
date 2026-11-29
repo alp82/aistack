@@ -5,8 +5,9 @@
 // no harness-specific file reading (that is ticket #219's local reducers) and
 // no server-side fit ranking or rotation state (that is ticket #218).
 
-/** Matches the four `*_HARNESS_NAME` constants in packages/cli/src/harness/*\/adapter.ts. */
+/** Matches the `*_HARNESS_NAME` constants in packages/cli/src/harness/*\/adapter.ts. */
 export type HarnessName =
+	| "antigravity"
 	| "claude-code"
 	| "codex"
 	| "cursor"
@@ -15,6 +16,7 @@ export type HarnessName =
 	| "pi-mono";
 
 export const HARNESS_NAMES: readonly HarnessName[] = [
+	"antigravity",
 	"claude-code",
 	"codex",
 	"cursor",
@@ -31,6 +33,8 @@ export const HARNESS_NAMES: readonly HarnessName[] = [
  */
 export function harnessLabel(name: HarnessName): string {
 	switch (name) {
+		case "antigravity":
+			return "Antigravity";
 		case "claude-code":
 			return "Claude Code";
 		case "cursor":

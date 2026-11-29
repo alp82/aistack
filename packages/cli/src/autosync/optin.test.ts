@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getSettings, saveSettings } from "../config.js";
 import {
+	antigravityAdapter,
 	claudeAdapter,
 	codexAdapter,
 	cursorAdapter,
@@ -41,6 +42,19 @@ vi.mock("./cursorHook.js", () => ({
 	removeCursorAutoSyncHook: () => ({
 		ok: true,
 		message: "no Cursor hook to remove",
+	}),
+}));
+
+// The real ~/.gemini/config/hooks.json is shared with other tools: no test
+// may reach it, so every Antigravity hook call is a stub unless injected.
+vi.mock("./antigravityHook.js", () => ({
+	antigravityHookFile: () =>
+		"/nonexistent/aistack-test/.gemini/config/hooks.json",
+	antigravityAutoSyncHookInstalled: () => false,
+	installAntigravityAutoSyncHook: () => ({ ok: true, message: "written" }),
+	removeAntigravityAutoSyncHook: () => ({
+		ok: true,
+		message: "no Antigravity hook to remove",
 	}),
 }));
 
@@ -87,6 +101,9 @@ const codexOnly: Pick<EnableDeps, "detectedImpl"> = {
 const grokOnly: Pick<EnableDeps, "detectedImpl"> = {
 	detectedImpl: async () => [grokAdapter],
 };
+const antigravityOnly: Pick<EnableDeps, "detectedImpl"> = {
+	detectedImpl: async () => [antigravityAdapter],
+};
 const bothHarnesses: Pick<EnableDeps, "detectedImpl"> = {
 	detectedImpl: async () => [claudeAdapter, codexAdapter],
 };
@@ -119,6 +136,22 @@ describe("enableAutoSync", () => {
 		});
 		expect(res.ok).toBe(true);
 		expect(installGrokHook).toHaveBeenCalledOnce();
+	});
+
+	test("writes the Antigravity hook only when Antigravity is active", async () => {
+		const installAntigravityHook = vi.fn(() => ({ ok: true, message: "" }));
+		const installHook = vi.fn(() => ({ ok: true, message: "" }));
+		const res = await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			installHook,
+			installAntigravityHook,
+			...antigravityOnly,
+		});
+		expect(res.ok).toBe(true);
+		expect(res.message).toContain("when an Antigravity session starts");
+		expect(installAntigravityHook).toHaveBeenCalledOnce();
+		expect(installHook).not.toHaveBeenCalled();
 	});
 
 	test("writes the hook, then persists the flag and the answer", async () => {
@@ -316,6 +349,21 @@ describe("disableAutoSync", () => {
 	});
 
 	// #101: a revoke must reach a hook whose harness has since gone quiet.
+	test("removes the Antigravity hook", async () => {
+		const removeAntigravityHook = vi.fn(() => ({ ok: true, message: "" }));
+		const res = await disableAutoSync({
+			settingsFile,
+			...linked,
+			removeHook: () => ({ ok: true, message: "" }),
+			removeCodexHook: () => ({ ok: true, message: "" }),
+			removeGrokHook: () => ({ ok: true, message: "" }),
+			removeAntigravityHook,
+			...nothingActive,
+		});
+		expect(res.ok).toBe(true);
+		expect(removeAntigravityHook).toHaveBeenCalledOnce();
+	});
+
 	test("removes every owned hook even when no harness is active", async () => {
 		const removeHook = vi.fn(() => ({ ok: true, message: "removed" }));
 		const removeCodexHook = vi.fn(() => ({ ok: true, message: "removed" }));
@@ -479,6 +527,39 @@ describe("the server half of enable and revoke", () => {
  * answered on the web, and this is the machine catching up with them.
  */
 describe("reconcileAutoSync", () => {
+	test("an active Antigravity install gets its trigger", async () => {
+		const installAntigravityHook = vi.fn(() => ({ ok: true, message: "" }));
+		const res = await reconcileAutoSync(
+			{ enabled: true, frequencyHours: 6 },
+			{
+				settingsFile,
+				installAntigravityHook,
+				antigravityHookInstalledImpl: () => false,
+				...antigravityOnly,
+			},
+		);
+		expect(installAntigravityHook).toHaveBeenCalledOnce();
+		expect(res?.message).toContain("Antigravity");
+	});
+
+	test("a revoked stack removes the Antigravity trigger", async () => {
+		const removeAntigravityHook = vi.fn(() => ({
+			ok: true,
+			message: "removed",
+		}));
+		await reconcileAutoSync(
+			{ enabled: false, frequencyHours: 6 },
+			{
+				settingsFile,
+				removeHook: () => ({ ok: true, message: "" }),
+				removeCodexHook: () => ({ ok: true, message: "" }),
+				removeGrokHook: () => ({ ok: true, message: "" }),
+				removeAntigravityHook,
+			},
+		);
+		expect(removeAntigravityHook).toHaveBeenCalledOnce();
+	});
+
 	test("an active Grok Build install gets its owned trigger", async () => {
 		const installGrokHook = vi.fn(() => ({ ok: true, message: "" }));
 		const res = await reconcileAutoSync(

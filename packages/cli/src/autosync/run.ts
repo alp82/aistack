@@ -223,7 +223,8 @@ export async function runAutoSync(deps: AutoSyncDeps): Promise<void> {
 		shouldWarn &&
 		deps.suppressOutput !== true &&
 		process.env.AISTACK_HOOK_SOURCE !== "grok" &&
-		process.env.AISTACK_HOOK_SOURCE !== "cursor"
+		process.env.AISTACK_HOOK_SOURCE !== "cursor" &&
+		process.env.AISTACK_HOOK_SOURCE !== "antigravity"
 	) {
 		emit(
 			JSON.stringify({

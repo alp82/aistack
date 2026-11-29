@@ -1,6 +1,6 @@
 # @use-aistack/cli
 
-Measure and share your AI stack. The CLI scans local history from Claude Code, Codex, Cursor, Grok Build, opencode and Pi, shows you exactly what would go up, and publishes only after you approve in your terminal.
+Measure and share your AI stack. The CLI scans local history from Claude Code, Codex, Cursor, Grok Build, opencode, Pi and Antigravity, shows you exactly what would go up, and publishes only after you approve in your terminal.
 
 Run on-demand with `npx` - no install required:
 
@@ -42,6 +42,8 @@ The other harnesses keep one account per data folder, and sync reads every folde
 * **pi**: `~/.pi/agent/sessions`, `$PI_CODING_AGENT_DIR/sessions`, and `$PI_CODING_AGENT_SESSION_DIR`. Entries copied between folders count once.
 * **opencode**: `~/.local/share/opencode`, `$XDG_DATA_HOME/opencode`, and `$OPENCODE_DB`. A relative `OPENCODE_DB` resolves under the data folder, as opencode does. A message stored in two databases counts once.
 
+* **Antigravity**: every `antigravity*` folder under `~/.gemini`, such as `antigravity-cli` for the `agy` CLI and `antigravity` for the editor. `$ANTIGRAVITY_GEMINI_DIR` adds another Gemini folder and `$ANTIGRAVITY_APP_DATA_DIR` another folder name. Antigravity keeps every signed-in account in the same folder. A conversation copied into a second folder counts once.
+
 The environment variables add a folder and never hide the default one. Auto-sync runs inside one harness session, where the variable may point at a single account, and it still reads the other accounts. A folder outside these names, such as `CODEX_HOME=~/work/codex`, is remembered in `~/.config/aistack/harness-homes.json` the first time a sync runs with the variable set. Later syncs from any shell read it too. The file stays on this machine.
 
 #### Multiple Cursor accounts
@@ -60,6 +62,12 @@ npx @use-aistack/cli@latest cursor-folders add ~/cursor-work
 npx @use-aistack/cli@latest cursor-folders list
 npx @use-aistack/cli@latest cursor-folders remove ~/cursor-work
 ```
+
+#### What Antigravity sync reads
+
+Antigravity stores each conversation as its own SQLite file, `conversations/<id>.db`, with protobuf records inside. Sync reads the metadata of each step: when it was created, the model, the token counts (input, output, cache read, cache write and thinking), the tool name, the workspace folder, and the parent conversation of a subagent. It never reads step contents, which hold your prompts, tool output and file contents. A `run_command` call's command line is read on this machine to classify the phase and is never sent. Checkpoint steps count as compactions.
+
+Models that Antigravity calls through Google's endpoints are priced under the `google:` provider. A Gemini model gets Google's rate. A Claude or OpenAI model that Google Vertex AI serves stays unpriced until the price table holds a `google` rate for it, as with any gateway. Older Antigravity editor builds wrote encrypted `<id>.pb` files instead. Sync cannot read those, so a reading that contains one written inside the window is marked partial.
 
 The list is stored in `~/.config/aistack/harness-homes.json`. A folder found through `CURSOR_DATA_PATH` or a running instance is saved there too, so auto-sync keeps reading it after that shell or instance closes. A folder that keeps coming back after you remove it is still set in `CURSOR_DATA_PATH` or still running. To turn off process detection, set `AISTACK_CURSOR_PROC_DIR` to an empty value.
 
@@ -90,7 +98,7 @@ A partial Claude Code scan defers workspace aliases for legacy folders that lack
 
 ### `npx @use-aistack/cli@latest sync --auto on` / `off` / `status`
 
-Optional: keep your stack fresh without manual syncs. `on` asks your stack for permission, then writes hooks for the harnesses you actually use. The `SessionStart` paths, shown for the default folders, are: `~/.claude/settings.json` for Claude Code, `~/.codex/hooks.json` for Codex, and `$GROK_HOME/hooks/aistack.json` (default `~/.grok/hooks/aistack.json`) for Grok Build. Cursor uses a user-level `stop` hook in `~/.cursor/hooks.json` and reloads that configuration automatically. Its trigger runs when the agent finishes a turn. The other hooks run when a session starts. All triggers share one silent sync throttle, at most once every 6 hours. Existing user hooks are preserved. Grok Build needs a new session or hook reload after installation. `off` disables local publication first, removes the owned hooks, then takes the remote permission back. If removal fails, the disabled local gate still prevents publication and the next interactive sync can retry reconciliation.
+Optional: keep your stack fresh without manual syncs. `on` asks your stack for permission, then writes hooks for the harnesses you actually use. The `SessionStart` paths, shown for the default folders, are: `~/.claude/settings.json` for Claude Code, `~/.codex/hooks.json` for Codex, `$GROK_HOME/hooks/aistack.json` (default `~/.grok/hooks/aistack.json`) for Grok Build, and the `aistack` entry in `~/.gemini/config/hooks.json` for Antigravity. Antigravity keeps one hooks file for every account, and other tools' entries in it stay as they are. Cursor uses a user-level `stop` hook in `~/.cursor/hooks.json` and reloads that configuration automatically. Its trigger runs when the agent finishes a turn. The other hooks run when a session starts. All triggers share one silent sync throttle, at most once every 6 hours. Existing user hooks are preserved. Grok Build needs a new session or hook reload after installation. `off` disables local publication first, removes the owned hooks, then takes the remote permission back. If removal fails, the disabled local gate still prevents publication and the next interactive sync can retry reconciliation.
 
 ```sh
 npx @use-aistack/cli@latest sync --auto on            # enable, default every 6h

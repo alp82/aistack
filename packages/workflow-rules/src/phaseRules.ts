@@ -33,6 +33,7 @@ export type PhaseClassification = { ruleId: string; phase: PhaseId };
  * calls at all, so it has none to name.
  */
 export const HANDOFF_MARKERS: Record<HarnessName, readonly string[]> = {
+	antigravity: ["ask_question"],
 	"claude-code": [
 		"AskUserQuestion",
 		"ExitPlanMode",
@@ -85,6 +86,13 @@ const SCOUT_TOOLS = [
 	"search_files",
 	"list_dir",
 	"read_file",
+	// Antigravity's read and search tools
+	"view_file",
+	"view_code_item",
+	"grep_search",
+	"find_by_name",
+	"search_web",
+	"read_url_content",
 ];
 
 const EDIT_TOOLS = [
@@ -99,6 +107,7 @@ const EDIT_TOOLS = [
 	"apply_patch",
 	"write_file",
 	"edit_file",
+	"replace_file_content",
 ];
 
 const REVIEW_SKILLS = ["code-review", "security-review", "review"];
@@ -110,6 +119,7 @@ const SHELL_TOOLS = [
 	"local_shell",
 	"exec_command",
 	"run_terminal_command",
+	"run_command",
 ];
 const SKILL_TOOLS = ["Skill", "skill"];
 const AGENT_TOOLS = ["Agent", "Task", "task", "agent"];
@@ -132,6 +142,11 @@ const BOOKKEEPING_TOOLS = [
 	"SendUserFile",
 	"SendMessage",
 	"ListAgents",
+	// Antigravity's task list and swarm coordination
+	"manage_task",
+	"read_board",
+	"post_message",
+	"swarm_wait",
 ];
 
 function isShell(tool: string): boolean {

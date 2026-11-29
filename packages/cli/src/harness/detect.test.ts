@@ -18,6 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoSync } from "../autosync/optin.js";
 import { claudeRecentlyActive } from "../commands/connect.js";
+import { writeConversation } from "./antigravity/fixtures.js";
 import { claudeAdapter } from "./claude/adapter.js";
 import { codexAdapter } from "./codex/adapter.js";
 import { detectedAdapters, detectionSinceMs } from "./index.js";
@@ -43,6 +44,8 @@ const savedEnv = {
 	OPENCODE_DB: process.env.OPENCODE_DB,
 	PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
 	PI_CODING_AGENT_SESSION_DIR: process.env.PI_CODING_AGENT_SESSION_DIR,
+	ANTIGRAVITY_GEMINI_DIR: process.env.ANTIGRAVITY_GEMINI_DIR,
+	ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
 };
 
 beforeEach(() => {
@@ -57,6 +60,8 @@ beforeEach(() => {
 	delete process.env.OPENCODE_DB;
 	process.env.PI_CODING_AGENT_SESSION_DIR = join(dir, "pi-sessions");
 	delete process.env.PI_CODING_AGENT_DIR;
+	delete process.env.ANTIGRAVITY_GEMINI_DIR;
+	delete process.env.ANTIGRAVITY_APP_DATA_DIR;
 });
 
 /** A minimal real opencode store with one message at `tsMs`. */
@@ -243,6 +248,32 @@ describe("detectedAdapters", () => {
 
 		const names = (await detectedAdapters(SINCE)).map((a) => a.name);
 		expect(names).toEqual(["claude-code", "pi-mono"]);
+	});
+
+	it("an in-window Antigravity conversation detects, last in gate order", async () => {
+		process.env.CLAUDE_CONFIG_DIR = join(dir, "claude-home");
+		process.env.CODEX_HOME = join(dir, "codex-home");
+		write("claude-home/projects/proj-a/sess-1.jsonl", NOW - DAY);
+		const file = writeConversation(join(dir, ".gemini", "antigravity-cli"), {
+			cascadeId: "c1",
+			steps: [{ idx: 0, type: 14, createdMs: NOW - DAY }],
+		});
+		utimesSync(file, (NOW - DAY) / 1000, (NOW - DAY) / 1000);
+
+		const names = (await detectedAdapters(SINCE)).map((a) => a.name);
+		expect(names).toEqual(["claude-code", "antigravity"]);
+	});
+
+	it("an Antigravity store last written before the window stays undetected", async () => {
+		process.env.CLAUDE_CONFIG_DIR = join(dir, "claude-home");
+		process.env.CODEX_HOME = join(dir, "codex-home");
+		const file = writeConversation(join(dir, ".gemini", "antigravity-cli"), {
+			cascadeId: "c1",
+			steps: [{ idx: 0, type: 14, createdMs: NOW - 90 * DAY }],
+		});
+		utimesSync(file, (NOW - 90 * DAY) / 1000, (NOW - 90 * DAY) / 1000);
+
+		expect(await detectedAdapters(SINCE)).toEqual([]);
 	});
 
 	it("an opencode store with only stale rows stays undetected", async () => {

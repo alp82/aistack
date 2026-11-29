@@ -26,6 +26,7 @@ import {
 	normalizeFrequencyHours,
 	saveSettings,
 } from "../config.js";
+import { ANTIGRAVITY_HARNESS_NAME } from "../harness/antigravity/adapter.js";
 import { CLAUDE_HARNESS_NAME } from "../harness/claude/adapter.js";
 import { CODEX_HARNESS_NAME } from "../harness/codex/adapter.js";
 import { CURSOR_HARNESS_NAME } from "../harness/cursor/adapter.js";
@@ -39,6 +40,12 @@ import {
 } from "../harness/index.js";
 import type { HarnessAdapter } from "../harness/types.js";
 import { dim, limeBold } from "../theme.js";
+import {
+	antigravityAutoSyncHookInstalled,
+	antigravityHookFile,
+	installAntigravityAutoSyncHook,
+	removeAntigravityAutoSyncHook,
+} from "./antigravityHook.js";
 import {
 	codexAutoSyncHookInstalled,
 	codexHookTrusted,
@@ -71,6 +78,11 @@ import {
 	removeAutoSyncHook,
 } from "./hook.js";
 
+/** "a Codex", "an Antigravity", "an opencode". */
+function withArticle(label: string): string {
+	return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
+}
+
 export interface EnableDeps {
 	settingsFile?: string;
 	/** Each per-folder hook operation takes the hook file of one account folder. */
@@ -81,6 +93,10 @@ export interface EnableDeps {
 	installCursorHook?: () => HookResult;
 	removeCursorHook?: () => HookResult;
 	cursorHookInstalledImpl?: () => boolean;
+	/** Antigravity keeps one shared hooks file, like Cursor. */
+	installAntigravityHook?: () => HookResult;
+	removeAntigravityHook?: () => HookResult;
+	antigravityHookInstalledImpl?: () => boolean;
 	installGrokHook?: (file: string) => HookResult;
 	removeGrokHook?: (file: string) => HookResult;
 	/** Is the Claude Code trigger already in this profile? */
@@ -227,6 +243,11 @@ function removeHooks(
 	const cursor = (deps.removeCursorHook ?? removeCursorAutoSyncHook)();
 	results.push(cursor);
 	if (!cursor.ok) failures.push(cursor.message);
+	const antigravity = (
+		deps.removeAntigravityHook ?? removeAntigravityAutoSyncHook
+	)();
+	results.push(antigravity);
+	if (!antigravity.ok) failures.push(antigravity.message);
 	return { results, failures };
 }
 
@@ -319,6 +340,13 @@ export async function enableAutoSync(
 		if (!result.ok) return result;
 	}
 
+	if (names.has(ANTIGRAVITY_HARNESS_NAME)) {
+		const result = (
+			deps.installAntigravityHook ?? installAntigravityAutoSyncHook
+		)();
+		if (!result.ok) return result;
+	}
+
 	saveSettings(
 		{
 			autoSyncAnswered: true,
@@ -329,7 +357,7 @@ export async function enableAutoSync(
 	return {
 		ok: true,
 		message: [
-			`Auto-sync is on. It runs about every ${frequencyHours}h when a ${harnessListLabel(detected)} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}. Turn it off any time: npx @use-aistack/cli@latest sync --auto off`,
+			`Auto-sync is on. It runs about every ${frequencyHours}h when ${withArticle(harnessListLabel(detected))} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}. Turn it off any time: npx @use-aistack/cli@latest sync --auto off`,
 			...(trustLine ? [trustLine] : []),
 		].join("\n"),
 	};
@@ -477,6 +505,16 @@ export async function reconcileAutoSync(
 		if (result.ok) installed.push(harnessLabel(CURSOR_HARNESS_NAME));
 		else failures.push(result.message);
 	}
+	if (
+		names.has(ANTIGRAVITY_HARNESS_NAME) &&
+		!(deps.antigravityHookInstalledImpl ?? antigravityAutoSyncHookInstalled)()
+	) {
+		const result = (
+			deps.installAntigravityHook ?? installAntigravityAutoSyncHook
+		)();
+		if (result.ok) installed.push(harnessLabel(ANTIGRAVITY_HARNESS_NAME));
+		else failures.push(result.message);
+	}
 
 	if (failures.length > 0) {
 		return {
@@ -504,7 +542,7 @@ export async function reconcileAutoSync(
 		message: [
 			installed.length > 0
 				? `Auto-sync is on for this stack. Installed the ${installed.join(" and ")} trigger on this machine; it runs about every ${frequencyHours}h during session activity.`
-				: `Auto-sync is on for this stack. It runs about every ${frequencyHours}h when a ${harnessListLabel(detected)} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}.`,
+				: `Auto-sync is on for this stack. It runs about every ${frequencyHours}h when ${withArticle(harnessListLabel(detected))} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}.`,
 			...(trustLine ? [trustLine] : []),
 		].join("\n"),
 	};
@@ -579,6 +617,17 @@ export async function autoSyncStatus(deps: EnableDeps = {}): Promise<string[]> {
 			cursorInstalled ? "hook installed" : "no hook",
 		]);
 	}
+	const antigravityConfig = dirname(antigravityHookFile());
+	const antigravityInstalled = (
+		deps.antigravityHookInstalledImpl ?? antigravityAutoSyncHookInstalled
+	)();
+	if (antigravityInstalled || existsSync(antigravityConfig)) {
+		rows.push([
+			harnessLabel(ANTIGRAVITY_HARNESS_NAME),
+			displayHome(antigravityConfig, deps.homeDir ?? homedir()),
+			antigravityInstalled ? "hook installed" : "no hook",
+		]);
+	}
 	if (rows.length === 0) {
 		lines.push("No harness folders found on this machine.");
 		return lines;
@@ -642,7 +691,7 @@ export async function offerAutoSyncOptIn(
 			{
 				value: "enable",
 				label: "Enable",
-				hint: `a silent sync at most every 6 hours when a ${harnessListLabel(detected)} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}`,
+				hint: `a silent sync at most every 6 hours when ${withArticle(harnessListLabel(detected))} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}`,
 			},
 			{
 				value: "later",

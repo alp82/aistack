@@ -164,6 +164,28 @@ describe("harness workflow reducer", () => {
 		]);
 	});
 
+	it("routes Antigravity models and counts its search_web calls", () => {
+		const reducer = createHarnessWorkflowReducer("antigravity");
+		reducer.ingest({
+			type: "response",
+			session: "session",
+			tsMs: 1,
+			model: "google:gemini-4-neon",
+			routingTokens: 50,
+		});
+		reducer.ingest({
+			type: "event",
+			session: "session",
+			tsMs: 2,
+			tool: "search_web",
+		});
+		const day = reducer.finish().days[0];
+		expect(day?.routing?.main).toEqual([
+			{ model: "google:gemini-4-neon", tokens: 50 },
+		]);
+		expect(day?.webSearches).toBe(1);
+	});
+
 	it("keeps routing absent when the harness has no agent boundary", () => {
 		for (const harness of ["codex", "pi-mono"] as const) {
 			const reducer = createHarnessWorkflowReducer(harness);

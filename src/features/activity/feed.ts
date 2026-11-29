@@ -72,6 +72,7 @@ const HARNESS_LABELS: Record<string, string> = {
 	// row so a rename cannot silently leak a raw slug (#130).
 	opencode: "opencode",
 	"pi-mono": "Pi",
+	antigravity: "Antigravity",
 };
 
 /** Wire names in words. An unknown harness keeps its wire spelling. */

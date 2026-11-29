@@ -5,6 +5,7 @@ export const HARNESS_LABELS: Record<string, string> = {
 	"grok-build": "Grok Build",
 	opencode: "opencode",
 	"pi-mono": "Pi",
+	antigravity: "Antigravity",
 };
 
 /** The display name of a harness id, the same one every row on the page uses. */

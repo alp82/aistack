@@ -22,6 +22,10 @@
 //   }
 
 import { traceTimer } from "../trace.js";
+import {
+	ANTIGRAVITY_HARNESS_NAME,
+	antigravityAdapter,
+} from "./antigravity/adapter.js";
 import { CLAUDE_HARNESS_NAME, claudeAdapter } from "./claude/adapter.js";
 import { CODEX_HARNESS_NAME, codexAdapter } from "./codex/adapter.js";
 import { CURSOR_HARNESS_NAME, cursorAdapter } from "./cursor/adapter.js";
@@ -55,6 +59,11 @@ export {
 	type TokenCounts,
 	vendorModelId,
 } from "@aistack/pricing";
+export {
+	ANTIGRAVITY_BUILTIN_TOOLS,
+	ANTIGRAVITY_HARNESS_NAME,
+	antigravityAdapter,
+} from "./antigravity/adapter.js";
 export { CLAUDE_HARNESS_NAME, claudeAdapter } from "./claude/adapter.js";
 export {
 	type Aggregate as ClaudeAggregate,
@@ -146,6 +155,7 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
 	cursorAdapter,
 	opencodeAdapter,
 	piAdapter,
+	antigravityAdapter,
 ];
 
 /** Display name for a harness discriminator. One name per harness, defined here. */
@@ -160,6 +170,7 @@ export function harnessLabel(name: string): string {
 	// The vendor renamed pi-mono to Pi (2026-08). The discriminator stays
 	// "pi-mono" - it is the wire id - only the display label changed.
 	if (name === PI_HARNESS_NAME) return "Pi";
+	if (name === ANTIGRAVITY_HARNESS_NAME) return "Antigravity";
 	return name;
 }
 

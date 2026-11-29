@@ -157,6 +157,7 @@ export const HARNESS_LABELS: Record<string, string> = {
 	"grok-build": "Grok Build",
 	opencode: "opencode",
 	"pi-mono": "Pi",
+	antigravity: "Antigravity",
 };
 
 export function harnessLabelOf(name: string): string {

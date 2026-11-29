@@ -33,6 +33,7 @@ describe("the trend", () => {
 	it("names Grok Build", () => {
 		expect(harnessLabel("grok-build")).toBe("Grok Build");
 		expect(harnessLabel("cursor")).toBe("Cursor");
+		expect(harnessLabel("antigravity")).toBe("Antigravity");
 	});
 	it("is null below two readings - one dot is not a trend", () => {
 		expect(trendOf([{ at: 1, tokens: 100 }])).toBeNull();

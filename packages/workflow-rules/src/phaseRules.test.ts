@@ -67,6 +67,37 @@ describe("classifyEvent: handoff", () => {
 		expect(HANDOFF_MARKERS.codex).toContain("request_user_input");
 		expect(HANDOFF_MARKERS.opencode).toEqual(["question"]);
 		expect(HANDOFF_MARKERS["pi-mono"]).toEqual([]);
+		expect(HANDOFF_MARKERS.antigravity).toEqual(["ask_question"]);
+	});
+
+	it("classifies Antigravity's tool names", () => {
+		for (const tool of [
+			"view_file",
+			"view_code_item",
+			"grep_search",
+			"find_by_name",
+			"search_web",
+			"read_url_content",
+		])
+			expect(classify(tool).phase).toBe("scout");
+		expect(classify("replace_file_content").phase).toBe("build");
+		expect(classify("run_command", "pnpm test").phase).toBe("verify");
+		expect(classify("run_command", "git push").phase).toBe("handoff");
+		const result = deriveSessionPhases(
+			[[0, "ask_question", ""]],
+			PHASE_RULES_V1,
+			"antigravity",
+		);
+		expect(result.phaseEvents.handoff).toBe(1);
+		for (const tool of [
+			"manage_task",
+			"read_board",
+			"post_message",
+			"swarm_wait",
+		])
+			expect(classifyEvent(tool, "", "build", PHASE_RULES_V1).phase).toBe(
+				"build",
+			);
 	});
 
 	it("does not apply another adapter's handoff marker", () => {
