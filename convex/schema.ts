@@ -577,7 +577,8 @@ export const UsageDay = v.object({ harnesses: v.array(UsageHarnessDay) })
 /**
  * The per-day section on the sync body (#307). One row per date; the CLI
  * omits the block whose consent bit is off, and the server stores what it
- * gets against (stack, machine, date), replacing the day.
+ * gets against (stack, machine, date). A harness the day names replaces its
+ * stored halves; a harness it does not name was not observed and keeps them.
  */
 export const MeasuredDayWire = v.object({
   /** Partial history adds evidence without reducing stored readings. */
@@ -599,6 +600,20 @@ export const MeasuredDayWire = v.object({
       date: v.string(),
       usage: v.optional(UsageDay),
       workflow: v.optional(WorkflowDay),
+      /**
+       * Harnesses whose sources for THIS day were partly deleted on the
+       * machine: sessions it published for the date are gone. They only add
+       * evidence on this day, like `partialHarnesses` does for a whole sync.
+       * Not part of the fingerprint. An older client never sends it.
+       */
+      partialHarnesses: v.optional(v.array(v.string())),
+      /**
+       * Harnesses the machine observed on this day with nothing left: every
+       * session it published for the date is still on disk and none lands
+       * here now. Both halves of each are removed. The day names none of them.
+       * Not part of the fingerprint. An older client never sends it.
+       */
+      clearedHarnesses: v.optional(v.array(v.string())),
     })
   ),
 })
@@ -1414,6 +1429,12 @@ export default defineSchema({
     utcOffsetMinutes: v.optional(v.number()),
     /** `dayFingerprint` over both blocks: the manifest's identity for a diff-only sync. */
     fingerprint: v.string(),
+    /**
+     * `dayFingerprint` of the reading the machine last sent, when the store
+     * merged it with held evidence and so holds different content. The
+     * manifest names this one, so an unchanged local reading is not re-sent.
+     */
+    readingFingerprint: v.optional(v.string()),
     workspaceEvidence: v.optional(v.id('measuredWorkspaceEvidence')),
     workspaceEvidenceBytes: v.optional(v.number()),
     usageFingerprint: v.optional(v.string()),

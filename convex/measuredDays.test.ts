@@ -138,7 +138,13 @@ function usageDay(over: UsageOver = {}): UsageDay {
   }
 }
 
-type DayIn = { date: string; usage?: UsageDay; workflow?: WorkflowDay }
+type DayIn = {
+  date: string
+  usage?: UsageDay
+  workflow?: WorkflowDay
+  partialHarnesses?: string[]
+  clearedHarnesses?: string[]
+}
 
 function dayWire(
   days: DayIn[],
@@ -284,7 +290,7 @@ describe('storing measured days', () => {
     expect(rows[0]?.workflow?.git.commits).toBe(1)
   })
 
-  test('a day wire that omits usage clears it: the row is the day as the machine now sees it', async () => {
+  test('a day wire that omits usage keeps it: a harness the day does not name was not observed', async () => {
     const t = convexTest(schema, modules)
     const { stackId } = await seedStack(t)
     await publish(t, stackId, {
@@ -296,8 +302,26 @@ describe('storing measured days', () => {
       measuredDays: dayWire([{ date: '2026-08-28', workflow: workflowDay('2026-08-28') }]),
     })
     const rows = await storedDays(t)
-    expect(rows[0]?.usage).toBeUndefined()
+    expect(rows[0]?.usage).toEqual(usageDay())
     expect(rows[0]?.workflow).toBeDefined()
+  })
+
+  test('a day wire that clears a harness removes it', async () => {
+    const t = convexTest(schema, modules)
+    const { stackId } = await seedStack(t)
+    await publish(t, stackId, {
+      machine: 'laptop',
+      measuredDays: dayWire([{ date: '2026-08-28', usage: usageDay() }]),
+    })
+    await publish(t, stackId, {
+      machine: 'laptop',
+      measuredDays: dayWire([
+        { date: '2026-08-28', clearedHarnesses: ['claude-code'], workflow: { ...workflowDay('2026-08-28'), harnesses: [] } },
+      ] as DayIn[]),
+    })
+    const rows = await storedDays(t)
+    expect(rows[0]?.usage).toBeUndefined()
+    expect(rows[0]?.workflow?.git.commits).toBe(1)
   })
 
   test('days older than the send window are never pruned', async () => {

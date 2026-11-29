@@ -6,7 +6,7 @@ import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { isDisplaySafeName } from './lib/names'
 import type { CliTokenScope } from './lib/cliScopes'
-import { checkMeasuredDayDates, MEASURED_DAYS_RETENTION } from './lib/measuredDays'
+import { checkMeasuredDayDates, MEASURED_DAYS_RETENTION, wireRetainsEvidence } from './lib/measuredDays'
 import { DEFAULT_MAX_REQUESTS, SHARED_BUCKET_MAX_REQUESTS } from './rateLimit'
 
 const USER_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -566,7 +566,7 @@ export async function publishMeasuredSync(
   const encoder = new TextEncoder()
   for (const day of wire?.days ?? []) {
     const size = encoder.encode(JSON.stringify(day)).length
-    if (batch.length && (batch.length >= (wire?.partial ? 4 : 20) || bytes + size > MEASURED_DAY_BATCH_BYTES)) {
+    if (batch.length && (batch.length >= (wireRetainsEvidence(wire) ? 4 : 20) || bytes + size > MEASURED_DAY_BATCH_BYTES)) {
       batches.push(batch)
       batch = []
       bytes = 0

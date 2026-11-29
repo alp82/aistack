@@ -2465,7 +2465,9 @@ describe('getUsageByStackSlug publishes the inventory and the machines', () => {
       ['claude-code', 1],
       ['codex', 1],
     ])
-    expect(usage?.current?.totalTokens).toBe(3_000)
+    // The workstation's two publishes name one harness each; a harness a day
+    // does not name keeps its stored reading, so its day holds both.
+    expect(usage?.current?.totalTokens).toBe(4_000)
     expect(usage?.legacy).toBeNull()
   })
 

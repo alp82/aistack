@@ -2265,7 +2265,9 @@ export const getDayManifestForToken = internalQuery({
       aggregateVersion: MEASURED_DAYS_V1,
       ...(!page.isDone ? { nextCursor: page.continueCursor } : {}),
       days: page.page
-        .map((row) => ({ date: row.date, fingerprint: row.fingerprint }))
+        // A merged row names the reading its machine sent, so the machine does
+        // not re-send an unchanged local day only because the store kept more.
+        .map((row) => ({ date: row.date, fingerprint: row.readingFingerprint ?? row.fingerprint }))
         .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
     }
   },

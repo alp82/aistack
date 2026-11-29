@@ -31,7 +31,7 @@ import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import type { MeasuredDayWire, MeasuredPayload, WorkflowWire } from '../schema'
 import type { Pricer } from '@aistack/pricing'
-import { retainPartialDay } from './partialMeasuredDay'
+import { mergeMeasuredDay } from './partialMeasuredDay'
 import { repriceSnapshot } from './reprice'
 import { sourceOrder, visibleSources } from './sources'
 import {
@@ -240,7 +240,62 @@ export function checkMeasuredDays(wire: MeasuredDayWireInput): void {
     }
     checkDenseMeasuredDaySize(day)
     if (day.usage) checkUsageDay(day.usage, `${at}.usage`)
+    checkDayMarkers(day, at)
   })
+}
+
+function checkHarnessNames(names: readonly string[], at: string): void {
+  if (names.length > USAGE_LIMITS.harnesses) {
+    throw new Error(`${at} must hold at most ${USAGE_LIMITS.harnesses} entries`)
+  }
+  if (new Set(names).size !== names.length) throw new Error(`${at} must name distinct harnesses`)
+  names.forEach((name, i) => {
+    if (!isDisplaySafeName(name)) {
+      throw new Error(
+        `${at}[${i}] must be 1-${NAME_MAX} characters and carry no control or bidi characters`
+      )
+    }
+  })
+}
+
+/**
+ * A cleared harness is one the day reports empty, so the day cannot also
+ * carry it, and a harness cannot be both partial and cleared on one day.
+ */
+function checkDayMarkers(day: MeasuredDayWireInput['days'][number], at: string): void {
+  if (day.partialHarnesses) checkHarnessNames(day.partialHarnesses, `${at}.partialHarnesses`)
+  if (!day.clearedHarnesses) return
+  checkHarnessNames(day.clearedHarnesses, `${at}.clearedHarnesses`)
+  const carried = new Set([
+    ...(day.usage?.harnesses ?? []).map((h) => h.harness),
+    ...(day.workflow?.harnesses ?? []).map((h) => h.harness),
+    ...(day.partialHarnesses ?? []),
+  ])
+  for (const name of day.clearedHarnesses) {
+    if (carried.has(name)) {
+      throw new Error(`${at}.clearedHarnesses names ${name}, which the day still carries or marks partial`)
+    }
+  }
+}
+
+/** True when the wire or the day itself marks a day's harnesses partial. */
+function hasPartialEvidence(wire: MeasuredDayWireInput): boolean {
+  return wire.partial === true || wire.days.some((day) => day.partialHarnesses?.length)
+}
+
+/**
+ * Which harnesses of one incoming day only add evidence: the whole-sync
+ * `partialHarnesses` (every harness, for an older partial client that names
+ * none) and the day's own `partialHarnesses`.
+ */
+function partialPredicate(
+  wire: MeasuredDayWireInput,
+  day: MeasuredDayWireInput['days'][number]
+): (harness: string) => boolean {
+  const ofSync = wire.partialHarnesses ? new Set(wire.partialHarnesses) : undefined
+  const ofDay = new Set(day.partialHarnesses ?? [])
+  return (harness) =>
+    ofDay.has(harness) || (wire.partial === true && (ofSync === undefined || ofSync.has(harness)))
 }
 
 /** Request-wide constraints that still apply when validation runs in batches. */
@@ -371,14 +426,23 @@ async function readStoredUsage(
   return withAccounts(usage, usage ? await findAccountEvidence(ctx, row) : null)
 }
 
-async function mergePartialDay(
+async function mergeDay(
   ctx: QueryCtx | MutationCtx,
   existing: Doc<'measuredDays'>,
   incoming: MeasuredDayWireInput['days'][number],
-  partialHarnesses: ReadonlySet<string> | undefined,
+  wire: MeasuredDayWireInput,
 ) {
+  const options = {
+    isPartial: partialPredicate(wire, incoming),
+    cleared: new Set(incoming.clearedHarnesses ?? []),
+  }
+  // Most re-synced days replace every stored harness. That outcome depends on
+  // harness names alone, so decide it on the row before loading the sidecars.
+  const { date, usage: rowUsage, workflow } = existing
+  const replaced = mergeMeasuredDay({ date, usage: rowUsage, workflow }, incoming, options)
+  if (replaced.usage === incoming.usage && replaced.workflow === incoming.workflow) return replaced
   const usage = await readStoredUsage(ctx, existing)
-  const day = retainPartialDay({ ...existing, usage }, incoming, partialHarnesses)
+  const day = mergeMeasuredDay({ date, usage, workflow }, incoming, options)
   if (day.usage) checkUsageDay(day.usage, `retained day ${day.date}`)
   return day
 }
@@ -390,20 +454,26 @@ export async function checkRetainedMeasuredDays(
   machine: string | undefined,
   wire: MeasuredDayWireInput,
 ) {
-  if (!wire.partial) return
-  const harnesses = wire.partialHarnesses ? new Set(wire.partialHarnesses) : undefined
+  if (!hasPartialEvidence(wire)) return
   for (const incoming of wire.days) {
     const existing = await findMeasuredDay(ctx, stackId, machine, incoming.date)
-    if (existing) packedEvidenceOf(await mergePartialDay(ctx, existing, incoming, harnesses))
+    if (existing) packedEvidenceOf(await mergeDay(ctx, existing, incoming, wire))
   }
 }
 
+/** True when any day of the wire needs the smaller, merge-sized batches. */
+export function wireRetainsEvidence(wire: MeasuredDayWireInput | undefined): boolean {
+  return wire !== undefined && hasPartialEvidence(wire)
+}
+
 /**
- * Store one machine's days: a re-synced day replaces that day, a new day is
- * appended, and NO day is pruned.
+ * Store one machine's days: a re-synced day merges into that day, a new day
+ * is appended, and NO day is pruned.
  *
- * Complete scans replace the day. Partial scans extend it conservatively:
- * missing entries survive and overlapping model records are never added.
+ * A re-synced day goes through `mergeMeasuredDay`: a harness the day names
+ * replaces its stored halves, a harness it does not name keeps them, partial
+ * harnesses only add, and cleared ones are removed. Deleting local files can
+ * therefore never erase or shrink a published day.
  *
  * A caller that writes days also calls `scheduleRollupRefresh` for the stack,
  * once per mutation: the leaderboard reads a rollup of these rows (ADR-0014).
@@ -416,9 +486,6 @@ export async function storeMeasuredDays(
   let replaced = 0
   let inserted = 0
   let writeBytes = 0
-  const partialHarnesses = args.wire.partialHarnesses
-    ? new Set(args.wire.partialHarnesses)
-    : undefined
   for (const incoming of args.wire.days) {
     const existing = await findMeasuredDay(ctx, args.stackId, args.machine, incoming.date)
     if (args.keepUsage && existing?.workspaceEvidence) {
@@ -429,6 +496,7 @@ export async function storeMeasuredDays(
       const patch = {
         workflow: incoming.workflow,
         fingerprint: `${usageHash}:${workflowHash}`,
+        readingFingerprint: undefined,
         usageFingerprint: usageHash,
         capturedAt: args.capturedAt,
         receivedAt: args.receivedAt,
@@ -441,12 +509,8 @@ export async function storeMeasuredDays(
       replaced++
       continue
     }
-    const day =
-      args.wire.partial && existing
-        ? await mergePartialDay(ctx, existing, incoming, partialHarnesses)
-        : incoming
-    const usage =
-      day.usage ?? (args.keepUsage && existing ? await readStoredUsage(ctx, existing) : undefined)
+    const day = existing ? await mergeDay(ctx, existing, incoming, args.wire) : incoming
+    const usage = day.usage
     const content: MeasuredDay = {
       date: day.date,
       ...(usage === undefined ? {} : { usage }),
@@ -488,6 +552,8 @@ export async function storeMeasuredDays(
           ),
         }
       : usage
+    const fingerprint = dayFingerprint(content)
+    const readingFingerprint = dayFingerprint(incoming)
     const doc = {
       stackId: args.stackId,
       ...(args.machine === undefined ? {} : { machine: args.machine }),
@@ -499,7 +565,10 @@ export async function storeMeasuredDays(
       ...(args.wire.utcOffsetMinutes === undefined
         ? {}
         : { utcOffsetMinutes: args.wire.utcOffsetMinutes }),
-      fingerprint: dayFingerprint(content),
+      fingerprint,
+      // A legacy workflow-only wire is not the machine's day reading, so the
+      // manifest keeps naming the content for it.
+      ...(readingFingerprint === fingerprint || args.keepUsage ? {} : { readingFingerprint }),
       ...(storedUsage === undefined ? {} : { usage: storedUsage }),
       ...(workspaceEvidence ? {
         workspaceEvidence,

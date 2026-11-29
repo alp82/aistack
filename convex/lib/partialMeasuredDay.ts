@@ -59,23 +59,36 @@ function retainAccounts(
 }
 
 /**
- * Extend a partial reading without deleting stored evidence or summing copies.
+ * Merge an incoming day into the stored one, harness by harness, without
+ * deleting evidence the machine no longer has or summing copies.
  *
- * `partialHarnesses` names the harnesses whose scan was incomplete. A harness
- * outside it scanned completely, so its incoming reading replaces the stored
- * one in both halves. `undefined` (an older client) treats every harness as
- * partial. A partial harness keeps its stored workflow reading but gains any
- * block it lacked, such as a block a newer client measures: adding a block
- * the stored reading never had cannot double count anything.
+ * A harness is judged on what the incoming day says about it:
+ *
+ * - Not named at all (in neither half, and not cleared): NOT OBSERVED. The
+ *   machine's files for it are gone, or it was never read. Both stored halves
+ *   stay. A day re-sent only for its Git commits after a delete lands here.
+ * - Named and complete: its reading replaces both stored halves, so a
+ *   correction (a dedupe or pricing fix) still lowers the day. A half it does
+ *   not carry is removed, as a full re-read would have.
+ * - Named and partial (`isPartial`): it only adds. A model or account is
+ *   replaced only by a reading that covers every stored bucket, sessions never
+ *   shrink, workspaces union, and the stored workflow block stays (gaining any
+ *   block it lacked: adding a block the stored reading never had cannot double
+ *   count anything).
+ * - Cleared (`cleared`): observed with nothing left. Both halves are removed.
+ *
+ * The Git half and the other day-level workflow fields come from the incoming
+ * day unless a harness on it is partial, in which case the stored ones stay.
  */
-export function retainPartialDay(
+export function mergeMeasuredDay(
   held: Day,
   next: Day,
-  partialHarnesses?: ReadonlySet<string>,
+  options: { isPartial: (harness: string) => boolean; cleared?: ReadonlySet<string> },
 ): Day {
-  const isPartial = (harness: string) =>
-    partialHarnesses === undefined || partialHarnesses.has(harness)
+  const { isPartial } = options
+  const cleared = options.cleared ?? new Set<string>()
   const harnesses = new Map((held.usage?.harnesses ?? []).map(h => [h.harness, h]))
+  for (const name of cleared) harnesses.delete(name)
   for (const candidate of next.usage?.harnesses ?? []) {
     const previous = harnesses.get(candidate.harness)
     if (!previous || !isPartial(candidate.harness)) {
@@ -106,21 +119,50 @@ export function retainPartialDay(
     })
   }
   // Workflow histograms and session metrics cannot safely merge overlapping
-  // partial sessions. Keep recorded harnesses and Git, and add newly seen ones.
+  // partial sessions. A partial harness keeps its recorded block; a complete
+  // one replaces it, and loses it when its usage is named without one.
   const workflowHarnesses = new Map((held.workflow?.harnesses ?? []).map(h => [h.harness, h]))
+  for (const name of cleared) workflowHarnesses.delete(name)
+  for (const h of next.usage?.harnesses ?? []) {
+    if (!isPartial(h.harness)) workflowHarnesses.delete(h.harness)
+  }
   for (const h of next.workflow?.harnesses ?? []) {
     const stored = workflowHarnesses.get(h.harness)
     if (!stored || !isPartial(h.harness)) workflowHarnesses.set(h.harness, h)
     else workflowHarnesses.set(h.harness, { ...h, ...stored })
   }
-  const previousWorkflow = held.workflow ?? next.workflow
-  const workflow = previousWorkflow ? {
-    ...previousWorkflow,
+  const named = [
+    ...(next.usage?.harnesses ?? []),
+    ...(next.workflow?.harnesses ?? []),
+  ].map(h => h.harness)
+  const base = named.some(isPartial)
+    ? (held.workflow ?? next.workflow)
+    : (next.workflow ?? held.workflow)
+  // Nothing retained: every surviving entry is the incoming one. Store the
+  // incoming day exactly as sent, so its bytes and fingerprint do not move.
+  const onlyIncoming = <T>(merged: Map<string, T>, incoming: readonly T[] | undefined) =>
+    merged.size === (incoming?.length ?? 0) && [...merged.values()].every(h => incoming?.includes(h))
+  if (
+    onlyIncoming(harnesses, next.usage?.harnesses) &&
+    onlyIncoming(workflowHarnesses, next.workflow?.harnesses) &&
+    base === next.workflow
+  ) {
+    return {
+      date: next.date,
+      ...(next.usage ? { usage: next.usage } : {}),
+      ...(next.workflow ? { workflow: next.workflow } : {}),
+    }
+  }
+  const workflow = base ? {
+    ...base,
     harnesses: [...workflowHarnesses.values()].sort((a, b) => a.harness.localeCompare(b.harness)),
   } : undefined
+  const usage = harnesses.size || next.usage
+    ? { harnesses: [...harnesses.values()].sort((a, b) => a.harness.localeCompare(b.harness)) }
+    : undefined
   return {
     date: next.date,
-    ...(held.usage || next.usage ? { usage: { harnesses: [...harnesses.values()].sort((a, b) => a.harness.localeCompare(b.harness)) } } : {}),
+    ...(usage ? { usage } : {}),
     ...(workflow ? { workflow } : {}),
   }
 }
