@@ -1,6 +1,9 @@
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -21,9 +24,11 @@ vi.mock("node:os", async (importOriginal) => {
 let home: string;
 const sinceMs = Date.parse("2026-07-01T00:00:00Z");
 beforeEach(() => {
-	home = mkdtempSync(join(tmpdir(), "aistack-claude-discovery-"));
+	home = realpathSync(mkdtempSync(join(tmpdir(), "aistack-claude-discovery-")));
 	vi.mocked(homedir).mockReturnValue(home);
 	vi.stubEnv("CLAUDE_CONFIG_DIR", "");
+	vi.stubEnv("CCS_DIR", "");
+	vi.stubEnv("CCS_HOME", "");
 	vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
 	vi.stubEnv("XDG_DATA_HOME", join(home, ".local", "share"));
 });
@@ -172,5 +177,113 @@ describe("Claude account discovery", () => {
 		expect(total(result)).toBe(100);
 		expect(result.aggregate.thinkingBlocks).toBe(baseline.thinkingBlocks);
 		expect(result.workflow).toEqual(baseline.workflow.finish());
+	});
+});
+
+function remembered(): Record<string, string[]> {
+	const file = join(home, ".config", "aistack", "harness-homes.json");
+	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+describe("Claude folders set by a shell alias", () => {
+	test("a CLAUDE_CONFIG_DIR folder is remembered and read by later syncs from any shell", async () => {
+		transcript(join(home, ".claude"), 100);
+		transcript(join(home, "work", "claude"), 200);
+		transcript(join(home, "clients", "acme"), 400);
+		vi.stubEnv(
+			"CLAUDE_CONFIG_DIR",
+			`${join(home, "work", "claude")}, ~/clients/acme`,
+		);
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(700);
+		expect(remembered().claude).toEqual([
+			join(home, "work", "claude"),
+			join(home, "clients", "acme"),
+		]);
+
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "");
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(700);
+		expect(await claudeAdapter.detect({ sinceMs })).toBe(true);
+	});
+	test("a folder the names already find is not remembered", async () => {
+		transcript(join(home, ".claude-work"), 100);
+		vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, ".claude-work"));
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+		expect(remembered().claude).toBeUndefined();
+	});
+	test("a remembered folder that was deleted is skipped without failing the reading", async () => {
+		transcript(join(home, "gone"), 100);
+		vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, "gone"));
+		await claudeAdapter.scan({ sinceMs });
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "");
+		rmSync(join(home, "gone"), { recursive: true });
+		const result = await claudeAdapter.scan({ sinceMs });
+		expect(total(result)).toBe(0);
+		expect(result.scanComplete).toBe(true);
+	});
+	test("a session copied into a remembered folder and a named one counts once", async () => {
+		const record = `${JSON.stringify({
+			...assistant({ usage: { output_tokens: 100 } }),
+			uuid: "record-1",
+		})}\n`;
+		for (const profile of [".claude", "work/claude"]) {
+			const dir = join(home, profile, "projects", "project");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "session.jsonl"), record);
+		}
+		vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, "work", "claude"));
+		await claudeAdapter.scan({ sinceMs });
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "");
+		const result = await claudeAdapter.scan({ sinceMs });
+		expect(result.stats.filesRead).toBe(2);
+		expect(total(result)).toBe(100);
+	});
+});
+
+describe("CCS and cc-switch accounts", () => {
+	test("reads every CCS instance and shared context group", async () => {
+		transcript(join(home, ".ccs", "instances", "work"), 10);
+		transcript(join(home, ".ccs", "instances", "personal"), 20);
+		transcript(join(home, ".ccs", "shared", "context-groups", "team"), 40);
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(70);
+		expect(await claudeAdapter.detect({ sinceMs })).toBe(true);
+	});
+	test("an instance linked to its shared context group counts once", async () => {
+		const ccs = join(home, ".ccs");
+		transcript(join(ccs, "shared", "context-groups", "default"), 100);
+		mkdirSync(join(ccs, "instances", "a"), { recursive: true });
+		mkdirSync(join(ccs, "instances", "b"), { recursive: true });
+		const shared = join(ccs, "shared", "context-groups", "default", "projects");
+		symlinkSync(shared, join(ccs, "instances", "a", "projects"), "dir");
+		symlinkSync(shared, join(ccs, "instances", "b", "projects"), "dir");
+		const result = await claudeAdapter.scan({ sinceMs });
+		expect(total(result)).toBe(100);
+		expect(result.stats.filesRead).toBe(1);
+	});
+	test("honors CCS_DIR and remembers it for syncs from other shells", async () => {
+		transcript(join(home, "tools", "ccs", "instances", "work"), 100);
+		vi.stubEnv("CCS_DIR", join(home, "tools", "ccs"));
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+		vi.stubEnv("CCS_DIR", "");
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+		expect(remembered().ccs).toEqual([join(home, "tools", "ccs")]);
+	});
+	test("honors CCS_HOME, which holds a .ccs folder", async () => {
+		transcript(join(home, "alt", ".ccs", "instances", "work"), 100);
+		vi.stubEnv("CCS_HOME", join(home, "alt"));
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+		vi.stubEnv("CCS_HOME", "");
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+	});
+	test("reads cc-switch account folders", async () => {
+		const accounts = join(home, ".cc-switch", "claude-accounts");
+		transcript(
+			join(accounts, "0123456789abcdef0123456789abcdef", "config"),
+			30,
+		);
+		transcript(
+			join(accounts, "fedcba9876543210fedcba9876543210", "config"),
+			70,
+		);
+		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
 	});
 });

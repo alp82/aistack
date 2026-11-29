@@ -12,7 +12,7 @@
 
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { discoverClaudeRoots } from "../harness/claude/roots.js";
 import { discoverCodexHomes } from "../harness/codex/scan.js";
 import { discoverGrokHomes } from "../harness/grok/scan.js";
@@ -57,8 +57,8 @@ export async function discoverHookHomes(): Promise<HookHomes> {
 		discoverGrokHomes(),
 	]);
 	return {
-		// A Claude Code profile is the folder that holds its `projects` folder.
-		claude: withDefault(join(home, ".claude"), claude.roots.map(dirname)),
+		// Every Claude Code profile, remembered and CCS folders included.
+		claude: withDefault(join(home, ".claude"), claude.profiles),
 		codex: withDefault(
 			process.env.CODEX_HOME || join(home, ".codex"),
 			codex.homes,

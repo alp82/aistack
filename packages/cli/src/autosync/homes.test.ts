@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -18,6 +24,8 @@ const saved = {
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 	XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
 	XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+	CCS_DIR: process.env.CCS_DIR,
+	CCS_HOME: process.env.CCS_HOME,
 };
 
 beforeEach(() => {
@@ -28,6 +36,8 @@ beforeEach(() => {
 	delete process.env.CLAUDE_CONFIG_DIR;
 	delete process.env.XDG_CONFIG_HOME;
 	delete process.env.XDG_DATA_HOME;
+	delete process.env.CCS_DIR;
+	delete process.env.CCS_HOME;
 });
 
 afterEach(() => {
@@ -73,6 +83,36 @@ describe("discoverHookHomes", () => {
 		process.env.CLAUDE_CONFIG_DIR = work;
 		const homes = await discoverHookHomes();
 		expect(homes.claude).toContain(work);
+	});
+
+	test("a remembered Claude Code folder keeps its hook after the variable is gone", async () => {
+		const work = join(home, "work", "claude");
+		mkdirSync(join(work, "projects"), { recursive: true });
+		process.env.CLAUDE_CONFIG_DIR = work;
+		await discoverHookHomes();
+		delete process.env.CLAUDE_CONFIG_DIR;
+		expect((await discoverHookHomes()).claude).toContain(work);
+	});
+
+	test("a CCS instance gets a hook, the context group it links to does not", async () => {
+		const shared = join(home, ".ccs", "shared", "context-groups", "default");
+		const instance = join(home, ".ccs", "instances", "work");
+		mkdirSync(join(shared, "projects"), { recursive: true });
+		mkdirSync(instance, { recursive: true });
+		symlinkSync(join(shared, "projects"), join(instance, "projects"), "dir");
+		const accounts = join(home, ".cc-switch", "claude-accounts");
+		const account = join(
+			accounts,
+			"0123456789abcdef0123456789abcdef",
+			"config",
+		);
+		mkdirSync(join(account, "projects"), { recursive: true });
+
+		const homes = await discoverHookHomes();
+
+		expect(homes.claude).toContain(instance);
+		expect(homes.claude).toContain(account);
+		expect(homes.claude).not.toContain(shared);
 	});
 });
 
