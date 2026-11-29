@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/alp82/aistack/compare/cli-v0.23.0...cli-v0.23.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **cli:** keep published days when local history is deleted ([639eda3](https://github.com/alp82/aistack/commit/639eda3424535fbbfc4e4784fb6c99e2a6fe387c))
+
 ## [0.23.0](https://github.com/alp82/aistack/compare/cli-v0.22.1...cli-v0.23.0) (2026-11-29)
 
 
