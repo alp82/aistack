@@ -247,6 +247,12 @@ The measured workflow atoms feed Stats (the Actual Usage section,
   including withheld contributions, before deriving shares. Never average stored shares.
   Missing counts stay missing; known subtotals render as lower bounds and percentages
   disappear when their numerator or denominator is incomplete. Withheld names stay private.
+* **Harness accounts are owner-only data** (`usage.harnesses[].accounts`). The CLI sends
+  the split only when a harness scan saw two or more account folders, so a single-account
+  day keeps its fingerprint. Account ids are random per (harness, folder), kept in
+  `~/.config/aistack/accounts.json`. The server keeps the split in `measuredAccountEvidence`,
+  never on the day row, so no Stats, Usage or manifest read loads it. The owner reads it with
+  `scripts/convex-prod.sh run measured:getAccountUsageBySlug '{"slug":"<slug>-<shortId>"}'`.
 * **Consent is checked at both ends.** `publishWorkflow` gates CLI extraction and the
   Stats query even for stored days. `publishCost` separately gates dollars; displayed
   cost retains pricing coverage and sources. Stored evidence is never consent.

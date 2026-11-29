@@ -46,6 +46,8 @@ import {
   readMeasuredWorkspaceEvidence,
   checkMeasuredDays,
   checkRetainedMeasuredDays,
+  isUtcDate,
+  readAccountUsage,
   inventoryForStack,
   newestInventoryPerSource,
   storeMeasuredDays,
@@ -2672,6 +2674,99 @@ export const getUsageByStackSlug = query({
       series: [...byDate.entries()]
         .map(([date, point]) => ({ date, ...point }))
         .sort((a, b) => (a.date < b.date ? -1 : 1)),
+    }
+  },
+})
+
+// ---------------------------------------------------------------------------
+// Read - usage per harness account, for the owner only
+// ---------------------------------------------------------------------------
+
+const AccountTokensOut = v.object({
+  input: v.number(),
+  output: v.number(),
+  cacheWrite: v.number(),
+  cacheRead: v.number(),
+  cacheWriteTtl: v.optional(
+    v.object({ fiveMinute: v.number(), oneHour: v.number(), unsplit: v.number() })
+  ),
+})
+
+/**
+ * How one stack's usage splits across each machine's harness accounts (a
+ * user's Claude Code usage coming from six accounts, say). INTERNAL: no
+ * surface shows it, and only an admin key reaches it:
+ *
+ *   scripts/convex-prod.sh run measured:getAccountUsageBySlug '{"slug":"<slug>-<shortId>"}'
+ *
+ * `from`/`to` are inclusive UTC dates and default to the last 30 days. Account
+ * ids are opaque and per machine. `unsplitDays` counts days with no split: the
+ * harness saw one account that day's scan, the CLI predates the split, or the
+ * harness cannot tell accounts apart (`accountsDistinguished: false`).
+ */
+export const getAccountUsageBySlug = internalQuery({
+  args: {
+    slug: v.string(),
+    from: v.optional(v.string()),
+    to: v.optional(v.string()),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({
+      stackSlug: v.string(),
+      from: v.string(),
+      to: v.string(),
+      complete: v.boolean(),
+      machines: v.array(v.object({
+        machine: v.union(v.string(), v.null()),
+        harnesses: v.array(v.object({
+          harness: v.string(),
+          accountsDistinguished: v.boolean(),
+          splitDays: v.number(),
+          unsplitDays: v.number(),
+          accounts: v.array(v.object({
+            account: v.string(),
+            activeDays: v.number(),
+            sessions: v.number(),
+            tokens: AccountTokensOut,
+            totalTokens: v.number(),
+            models: v.array(v.object({
+              model: v.string(),
+              tokens: AccountTokensOut,
+              totalTokens: v.number(),
+            })),
+          })),
+          unsplit: v.object({
+            sessions: v.number(),
+            tokens: AccountTokensOut,
+            totalTokens: v.number(),
+          }),
+        })),
+      })),
+    })
+  ),
+  handler: async (ctx, args) => {
+    const stack = await publicStackBySlug(ctx, args.slug)
+    if (!stack) return null
+    const fallback = rangeDates('30d', Date.now())
+    const from = args.from ?? fallback.from
+    const to = args.to ?? fallback.to
+    if (!isUtcDate(from) || !isUtcDate(to) || from > to) {
+      throw new Error('from and to must be UTC dates as YYYY-MM-DD, from no later than to')
+    }
+    const read = await readAccountUsage(ctx, stack._id, { from, to })
+    return {
+      stackSlug: `${stack.slug}-${stack.shortId}`,
+      from,
+      to,
+      complete: read.complete,
+      machines: read.machines.map((m) => ({
+        machine: m.machine,
+        harnesses: m.harnesses.map((h) => ({
+          ...h,
+          accounts: h.accounts.map((a) => ({ ...a, models: [...a.models] })),
+        })),
+      })),
     }
   },
 })

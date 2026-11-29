@@ -9,10 +9,15 @@
 // fills the window totals, so a fold over these days equals the snapshot's
 // figures up to rounding. Everything here is pure.
 
-import { baseModelId, pricingTableFor } from "@aistack/pricing";
+import {
+	baseModelId,
+	pricingTableFor,
+	type TokenCounts,
+} from "@aistack/pricing";
 import {
 	type MeasuredDay,
 	packProjectWorkspaceIds,
+	type UsageAccountDay,
 	type UsageDay,
 	type UsageHarnessDay,
 	type UsageModelDay,
@@ -22,6 +27,7 @@ import {
 import {
 	type Aggregate,
 	countsTotal,
+	type UsageDayAcc,
 	utcDateOf,
 } from "../harness/shared/aggregate.js";
 import { sanitizeModelId } from "../harness/shared/payload.js";
@@ -38,6 +44,11 @@ export type BuildUsageDaysInput = {
 	/** Resolve one local project directory to its persistent opaque id. */
 	projectWorkspaceId: (directory: string) => string;
 	deferWorkspace?: (directory: string) => boolean;
+	/**
+	 * Resolve one local account folder to its persistent opaque id. Without it,
+	 * or when the scan saw a single account, the days carry no `accounts`.
+	 */
+	accountId?: (accountKey: string) => string;
 };
 
 type ModelAcc = {
@@ -68,6 +79,26 @@ export function buildUsageDays(
 	const dates = [
 		...new Set([...agg.usageDays.keys(), ...sessionsByDay.keys()]),
 	].sort();
+
+	const sessionsByAccountDay = new Map<string, Map<string, number>>();
+	for (const [session, startMs] of agg.sessionStarts) {
+		const date = utcDateOf(startMs);
+		const account = agg.sessionAccounts.get(session) ?? "";
+		const byAccount = sessionsByAccountDay.get(date) ?? new Map();
+		byAccount.set(account, (byAccount.get(account) ?? 0) + 1);
+		sessionsByAccountDay.set(date, byAccount);
+	}
+	// Split only when the scan saw two or more accounts. One account keeps the
+	// day's bytes, and so its fingerprint, exactly as they were.
+	const accountKeys = new Set<string>();
+	for (const byAccount of sessionsByAccountDay.values())
+		for (const key of byAccount.keys()) accountKeys.add(key);
+	for (const day of agg.usageDays.values())
+		for (const [key, models] of day.accounts)
+			if ([...models.values()].some((c) => countsTotal(c) !== 0))
+				accountKeys.add(key);
+	const accountId =
+		input.accountId && accountKeys.size > 1 ? input.accountId : undefined;
 
 	const out = new Map<string, UsageHarnessDay>();
 	for (const date of dates) {
@@ -153,9 +184,103 @@ export function buildUsageDays(
 			models,
 			subagentTokens: acc?.subagentTokens ?? 0,
 			excludedTokens: { unpriced, synthetic: acc?.syntheticTokens ?? 0 },
+			...(accountId
+				? {
+						accounts: accountsOfDay(
+							acc,
+							sessionsByAccountDay.get(date),
+							accountId,
+						),
+					}
+				: {}),
 		});
 	}
 	return out;
+}
+
+/** The plain wire tokens of summed counts, with the split only when there were writes. */
+function wireTokens(c: TokenCounts): UsageTokens {
+	const plain = {
+		input: c.input,
+		output: c.output,
+		cacheWrite: c.cacheWrite5m + c.cacheWrite1h + c.cacheWriteUnsplit,
+		cacheRead: c.cacheRead,
+	};
+	return plain.cacheWrite > 0
+		? {
+				...plain,
+				cacheWriteTtl: {
+					fiveMinute: c.cacheWrite5m,
+					oneHour: c.cacheWrite1h,
+					unsplit: c.cacheWriteUnsplit,
+				},
+			}
+		: plain;
+}
+
+/**
+ * One day's split by account, models merged onto the same ids as the day's
+ * own `models` (base id, sanitized), so the two sum to each other bucket by
+ * bucket. An account with neither sessions nor tokens that day is left out.
+ */
+function accountsOfDay(
+	acc: UsageDayAcc | undefined,
+	sessions: Map<string, number> | undefined,
+	accountId: (accountKey: string) => string,
+): UsageAccountDay[] {
+	const keys = new Set([
+		...(acc?.accounts.keys() ?? []),
+		...(sessions?.keys() ?? []),
+	]);
+	const out: UsageAccountDay[] = [];
+	for (const key of keys) {
+		const groups = new Map<string, TokenCounts>();
+		const total = emptyCounts();
+		for (const [modelKey, counts] of acc?.accounts.get(key) ?? []) {
+			const id = sanitizeModelId(baseModelId(modelKey));
+			const g = groups.get(id) ?? emptyCounts();
+			addCounts(g, counts);
+			groups.set(id, g);
+			addCounts(total, counts);
+		}
+		const models = [...groups.entries()]
+			.map(([model, counts]) => ({ model, tokens: wireTokens(counts) }))
+			.filter((row) => countsTotalOf(row.tokens) > 0)
+			.sort(
+				(a, b) =>
+					countsTotalOf(b.tokens) - countsTotalOf(a.tokens) ||
+					a.model.localeCompare(b.model),
+			);
+		const count = sessions?.get(key) ?? 0;
+		if (count === 0 && models.length === 0) continue;
+		out.push({
+			account: accountId(key),
+			sessions: count,
+			tokens: wireTokens(total),
+			models,
+		});
+	}
+	return out.sort((a, b) =>
+		a.account < b.account ? -1 : a.account > b.account ? 1 : 0,
+	);
+}
+
+const emptyCounts = (): TokenCounts => ({
+	input: 0,
+	output: 0,
+	cacheWrite5m: 0,
+	cacheWrite1h: 0,
+	cacheWriteUnsplit: 0,
+	cacheRead: 0,
+});
+
+function addCounts(into: TokenCounts, c: TokenCounts): void {
+	into.input += c.input;
+	into.output += c.output;
+	into.cacheWrite5m += c.cacheWrite5m;
+	into.cacheWrite1h += c.cacheWrite1h;
+	into.cacheWriteUnsplit += c.cacheWriteUnsplit;
+	into.cacheRead += c.cacheRead;
 }
 
 const countsTotalOf = (t: UsageTokens): number =>

@@ -11,9 +11,14 @@
  */
 
 import {
+  type AccountUsageHarness,
+  ACCOUNT_MODEL_ENTRY_LIMIT,
+  foldAccountUsage,
   checkDenseMeasuredDaySize,
   DENSE_MEASURED_DAY_BYTES,
   dayFingerprint,
+  HARNESS_ACCOUNT_ID_RE,
+  HARNESS_ACCOUNT_LIMIT,
   INLINE_PROJECT_WORKSPACE_LIMIT,
   MEASURED_DAYS_V1,
   type MeasuredDay,
@@ -39,6 +44,8 @@ import {
 export type MeasuredDayWireInput = Infer<typeof MeasuredDayWire>
 type Payload = Infer<typeof MeasuredPayload>
 type WorkspaceEvidence = Doc<'measuredWorkspaceEvidence'>['harnesses']
+type AccountEvidence = Doc<'measuredAccountEvidence'>['harnesses']
+type StoredUsage = NonNullable<MeasuredDayWireInput['days'][number]['usage']>
 
 /** The most days one publish may carry: the CLI's send window. */
 export const MEASURED_DAYS_PER_PUBLISH = 400
@@ -72,6 +79,13 @@ export function checkUsageDay(
 ): void {
   if (usage.harnesses.length > USAGE_LIMITS.harnesses) {
     throw new Error(`${at}.harnesses must hold at most ${USAGE_LIMITS.harnesses} entries`)
+  }
+  const accountModelEntries = usage.harnesses.reduce(
+    (sum, h) => sum + (h.accounts ?? []).reduce((n, a) => n + a.models.length, 0),
+    0
+  )
+  if (accountModelEntries > ACCOUNT_MODEL_ENTRY_LIMIT) {
+    throw new Error(`${at} must hold at most ${ACCOUNT_MODEL_ENTRY_LIMIT} account model entries`)
   }
   const seen = new Set<string>()
   usage.harnesses.forEach((h, i) => {
@@ -141,6 +155,53 @@ export function checkUsageDay(
           `${model}.pricingTable must be 1-${NAME_MAX} characters and carry no control or bidi characters`
         )
       }
+    })
+    if (h.accounts) checkAccounts(h.accounts, models, `${here}.accounts`)
+  })
+}
+
+function requireTokens(tokens: StoredUsage['harnesses'][number]['models'][number]['tokens'], at: string): void {
+  for (const key of ['input', 'output', 'cacheWrite', 'cacheRead'] as const) {
+    requireCount(tokens[key], `${at}.${key}`)
+  }
+  if (tokens.cacheWriteTtl) {
+    for (const key of ['fiveMinute', 'oneHour', 'unsplit'] as const) {
+      requireCount(tokens.cacheWriteTtl[key], `${at}.cacheWriteTtl.${key}`)
+    }
+  }
+}
+
+/**
+ * Bounds on one harness's account split. Ids are opaque like workspace ids, and
+ * an account names only models the harness day itself holds. The split is not
+ * required to sum to the day here: a partial reading merges each side apart.
+ */
+function checkAccounts(
+  accounts: NonNullable<StoredUsage['harnesses'][number]['accounts']>,
+  harnessModels: ReadonlySet<string>,
+  at: string
+): void {
+  if (accounts.length > HARNESS_ACCOUNT_LIMIT) {
+    throw new Error(`${at} must hold at most ${HARNESS_ACCOUNT_LIMIT} entries`)
+  }
+  const ids = new Set<string>()
+  accounts.forEach((a, i) => {
+    const here = `${at}[${i}]`
+    if (!HARNESS_ACCOUNT_ID_RE.test(a.account)) {
+      throw new Error(`${here} account identifiers must be 22-character base64url strings`)
+    }
+    if (ids.has(a.account)) throw new Error('Each account entry must name a distinct account')
+    ids.add(a.account)
+    requireCount(a.sessions, `${here}.sessions`)
+    requireTokens(a.tokens, `${here}.tokens`)
+    const models = new Set<string>()
+    a.models.forEach((m, j) => {
+      if (!harnessModels.has(m.model)) {
+        throw new Error(`${here}.models[${j}].model must be one of the harness models`)
+      }
+      if (models.has(m.model)) throw new Error('Each account model entry must name a distinct model')
+      models.add(m.model)
+      requireTokens(m.tokens, `${here}.models[${j}].tokens`)
     })
   })
 }
@@ -271,13 +332,52 @@ function packedEvidenceOf(day: MeasuredDay): { harnesses: WorkspaceEvidence; byt
   return { harnesses, bytes }
 }
 
+async function findAccountEvidence(
+  ctx: QueryCtx | MutationCtx,
+  row: Pick<Doc<'measuredDays'>, 'stackId' | 'machine' | 'date'>
+): Promise<Doc<'measuredAccountEvidence'> | null> {
+  return await ctx.db
+    .query('measuredAccountEvidence')
+    .withIndex('by_stack_machine_date', (q) =>
+      q.eq('stackId', row.stackId).eq('machine', row.machine).eq('date', row.date)
+    )
+    .first()
+}
+
+function withAccounts(
+  usage: StoredUsage | undefined,
+  evidence: Doc<'measuredAccountEvidence'> | null
+): StoredUsage | undefined {
+  if (!usage || !evidence) return usage
+  const byHarness = new Map(evidence.harnesses.map((h) => [h.harness, h.accounts]))
+  return {
+    harnesses: usage.harnesses.map((harness) => {
+      const accounts = byHarness.get(harness.harness)
+      return accounts === undefined ? harness : { ...harness, accounts }
+    }),
+  }
+}
+
+/**
+ * A stored day's usage exactly as the machine sent it: dense workspace ids and
+ * the account split put back. Only the day store needs this; every surface
+ * reads the row as stored.
+ */
+async function readStoredUsage(
+  ctx: QueryCtx | MutationCtx,
+  row: Doc<'measuredDays'>
+): Promise<StoredUsage | undefined> {
+  const usage = await readMeasuredWorkspaceEvidence(ctx, row)
+  return withAccounts(usage, usage ? await findAccountEvidence(ctx, row) : null)
+}
+
 async function mergePartialDay(
   ctx: QueryCtx | MutationCtx,
   existing: Doc<'measuredDays'>,
   incoming: MeasuredDayWireInput['days'][number],
   partialHarnesses: ReadonlySet<string> | undefined,
 ) {
-  const usage = await readMeasuredWorkspaceEvidence(ctx, existing)
+  const usage = await readStoredUsage(ctx, existing)
   const day = retainPartialDay({ ...existing, usage }, incoming, partialHarnesses)
   if (day.usage) checkUsageDay(day.usage, `retained day ${day.date}`)
   return day
@@ -346,7 +446,7 @@ export async function storeMeasuredDays(
         ? await mergePartialDay(ctx, existing, incoming, partialHarnesses)
         : incoming
     const usage =
-      day.usage ?? (args.keepUsage && existing ? await readMeasuredWorkspaceEvidence(ctx, existing) : undefined)
+      day.usage ?? (args.keepUsage && existing ? await readStoredUsage(ctx, existing) : undefined)
     const content: MeasuredDay = {
       date: day.date,
       ...(usage === undefined ? {} : { usage }),
@@ -361,8 +461,32 @@ export async function storeMeasuredDays(
       await ctx.db.delete(workspaceEvidence)
       workspaceEvidence = undefined
     }
-    const storedUsage = harnesses.length && usage
-      ? { harnesses: usage.harnesses.map(({ projectKeysPacked: _, ...harness }) => harness) }
+    const accountHarnesses: AccountEvidence = usage?.harnesses.flatMap(({ harness, accounts }) =>
+      accounts === undefined ? [] : [{ harness, accounts }]
+    ) ?? []
+    const heldAccounts = existing ? await findAccountEvidence(ctx, existing) : null
+    if (accountHarnesses.length) {
+      const evidence = {
+        stackId: args.stackId,
+        ...(args.machine === undefined ? {} : { machine: args.machine }),
+        date: day.date,
+        harnesses: accountHarnesses,
+      }
+      if (heldAccounts) await ctx.db.replace(heldAccounts._id, evidence)
+      else await ctx.db.insert('measuredAccountEvidence', evidence)
+      writeBytes += getDocumentSize(evidence)
+    } else if (heldAccounts) {
+      await ctx.db.delete(heldAccounts._id)
+    }
+    // The row keeps neither dense ids nor the account split: both live in
+    // their own documents, and the fingerprint below still covers them.
+    // Packed ids exist only when `harnesses` (the workspace sidecar) holds them.
+    const storedUsage = usage && (harnesses.length || accountHarnesses.length)
+      ? {
+          harnesses: usage.harnesses.map(
+            ({ projectKeysPacked: _packed, accounts: _accounts, ...harness }) => harness
+          ),
+        }
       : usage
     const doc = {
       stackId: args.stackId,
@@ -395,6 +519,56 @@ export async function storeMeasuredDays(
     }
   }
   return { replaced, inserted, writeBytes }
+}
+
+/**
+ * The owner's per-account read (`measured:getAccountUsageBySlug`): each
+ * machine's days in the range, folded per harness into account totals. Days
+ * without a split still count, as one `unsplit` figure per harness. Account
+ * ids are per machine, so machines never fold together.
+ *
+ * Bounded like the usage read: at most 2,000 day rows and 12 MiB, with
+ * `complete: false` when the range held more.
+ */
+export async function readAccountUsage(
+  ctx: QueryCtx,
+  stackId: Id<'stacks'>,
+  range: { from: string; to: string }
+): Promise<{
+  complete: boolean
+  machines: { machine: string | null; harnesses: AccountUsageHarness[] }[]
+}> {
+  const page = await ctx.db
+    .query('measuredDays')
+    .withIndex('by_stack_date', (q) =>
+      q.eq('stackId', stackId).gte('date', range.from).lte('date', range.to)
+    )
+    .paginate({ cursor: null, numItems: 2_000, maximumBytesRead: 12 * 1024 * 1024 })
+  const evidence = await ctx.db
+    .query('measuredAccountEvidence')
+    .withIndex('by_stack_date', (q) =>
+      q.eq('stackId', stackId).gte('date', range.from).lte('date', range.to)
+    )
+    .take(2_000)
+  const key = (machine: string | undefined, date: string) => `${machine ?? ''}\0${date}`
+  const byDay = new Map(evidence.map((row) => [key(row.machine, row.date), row]))
+  const machines = new Map<string | null, { date: string; usage: StoredUsage }[]>()
+  for (const row of page.page) {
+    if (!row.usage) continue
+    const usage = withAccounts(row.usage, byDay.get(key(row.machine, row.date)) ?? null) ?? row.usage
+    const days = machines.get(row.machine ?? null) ?? []
+    days.push({ date: row.date, usage })
+    machines.set(row.machine ?? null, days)
+  }
+  return {
+    complete: page.isDone && page.pageStatus !== 'SplitRequired',
+    machines: [...machines.entries()]
+      .sort(([a], [b]) => (a ?? '').localeCompare(b ?? ''))
+      .map(([machine, days]) => ({
+        machine,
+        harnesses: foldAccountUsage(days.sort((a, b) => (a.date < b.date ? -1 : 1))),
+      })),
+  }
 }
 
 /** Only consumers of exact workspace unions need to hydrate dense IDs. */

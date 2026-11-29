@@ -3,6 +3,7 @@ import {
 	addUsageTokens,
 	dayFingerprint,
 	emptyUsageTokens,
+	foldAccountUsage,
 	foldUsageDays,
 	inDateRange,
 	MEASURED_DAYS_V1,
@@ -207,6 +208,30 @@ describe("dayFingerprint", () => {
 	});
 	const day: MeasuredDay = { date: "2026-08-20", usage: usageDay() };
 
+	test("a day without an account split keeps the fingerprint it had before accounts existed", () => {
+		// Pinned before `accounts` joined the wire: a single-account machine
+		// must not resend every stored day.
+		expect(dayFingerprint(day)).toBe("5ea6199e586ef497");
+		expect(
+			dayFingerprint({ ...day, usage: usageDay({ accounts: undefined }) }),
+		).toBe("5ea6199e586ef497");
+		expect(
+			dayFingerprint({
+				...day,
+				usage: usageDay({
+					accounts: [
+						{
+							account: "AAAAAAAAAAAAAAAAAAAAAA",
+							sessions: 3,
+							tokens: tokensA,
+							models: [{ model: "claude-opus-5", tokens: tokensA }],
+						},
+					],
+				}),
+			}),
+		).not.toBe("5ea6199e586ef497");
+	});
+
 	test("is a hex string stable across key order", () => {
 		const reordered: MeasuredDay = {
 			usage: {
@@ -308,5 +333,103 @@ describe("ratioChange", () => {
 		expect(ratioChange(10, 0)).toBeNull();
 		expect(ratioChange(Number.NaN, 1)).toBeNull();
 		expect(ratioChange(1, Number.POSITIVE_INFINITY)).toBeNull();
+	});
+});
+
+describe("foldAccountUsage", () => {
+	const ID_A = "AAAAAAAAAAAAAAAAAAAAAA";
+	const ID_B = "BBBBBBBBBBBBBBBBBBBBBB";
+	const tokens = (input: number, output = 0) => ({
+		input,
+		output,
+		cacheWrite: 0,
+		cacheRead: 0,
+	});
+
+	test("sums each account across days and keeps unsplit days apart", () => {
+		const harnesses = foldAccountUsage([
+			{
+				date: "2026-08-20",
+				usage: usageDay({
+					sessions: 3,
+					models: [{ model: "claude-opus-5", tokens: tokens(300) }],
+					accounts: [
+						{
+							account: ID_A,
+							sessions: 2,
+							tokens: tokens(100),
+							models: [{ model: "claude-opus-5", tokens: tokens(100) }],
+						},
+						{
+							account: ID_B,
+							sessions: 1,
+							tokens: tokens(200),
+							models: [{ model: "claude-opus-5", tokens: tokens(200) }],
+						},
+					],
+				}),
+			},
+			{
+				date: "2026-08-21",
+				usage: usageDay({
+					sessions: 1,
+					models: [{ model: "claude-haiku-5", tokens: tokens(50, 5) }],
+					accounts: [
+						{
+							account: ID_A,
+							sessions: 1,
+							tokens: tokens(50, 5),
+							models: [{ model: "claude-haiku-5", tokens: tokens(50, 5) }],
+						},
+					],
+				}),
+			},
+			{
+				date: "2026-08-22",
+				usage: usageDay({
+					sessions: 4,
+					models: [{ model: "claude-opus-5", tokens: tokens(7) }],
+				}),
+			},
+		]);
+		expect(harnesses).toHaveLength(1);
+		const [claude] = harnesses;
+		expect(claude).toMatchObject({
+			harness: "claude-code",
+			accountsDistinguished: true,
+			splitDays: 2,
+			unsplitDays: 1,
+			unsplit: { sessions: 4, totalTokens: 7 },
+		});
+		expect(
+			claude?.accounts.map((a) => [
+				a.account,
+				a.activeDays,
+				a.sessions,
+				a.totalTokens,
+			]),
+		).toEqual([
+			[ID_B, 1, 1, 200],
+			[ID_A, 2, 3, 155],
+		]);
+		expect(
+			claude?.accounts[1]?.models.map((m) => [m.model, m.totalTokens]),
+		).toEqual([
+			["claude-opus-5", 100],
+			["claude-haiku-5", 55],
+		]);
+	});
+
+	test("names a harness that cannot tell accounts apart", () => {
+		const [antigravity] = foldAccountUsage([
+			{ date: "2026-08-20", usage: usageDay({ harness: "antigravity" }) },
+		]);
+		expect(antigravity).toMatchObject({
+			harness: "antigravity",
+			accountsDistinguished: false,
+			splitDays: 0,
+			unsplitDays: 1,
+			accounts: [],
+		});
 	});
 });

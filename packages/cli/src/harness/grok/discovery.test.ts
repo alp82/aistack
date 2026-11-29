@@ -6,6 +6,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { finalize } from "../shared/aggregate.js";
 import { grokAdapter } from "./adapter.js";
 
@@ -73,5 +80,21 @@ describe("Grok Build home discovery", () => {
 		session(join(home, "work-grok"), "b", 1);
 		vi.stubEnv("GROK_HOME", join(home, "work-grok"));
 		expect(await grokAdapter.detect({ sinceMs })).toBe(true);
+	});
+
+	test("splits usage by home, and the split sums to the merged day", async () => {
+		session(join(home, ".grok"), "a", 1);
+		session(join(home, ".grok-work"), "b", 3);
+		// Copied into the work home, which kept the fuller copy.
+		session(join(home, ".grok"), "c", 1);
+		session(join(home, ".grok-work"), "c", 2);
+		const result = await grokAdapter.scan({ sinceMs });
+		const days = accountDays("grok-build", result.aggregate);
+		expectAccountsSumToHarness(days);
+		const personal = testAccountId(join(home, ".grok", "sessions"));
+		const work = testAccountId(join(home, ".grok-work", "sessions"));
+		expect(sessionsByAccount(days)).toEqual({ [personal]: 1, [work]: 2 });
+		expect(tokensByAccount(days)).toEqual({ [personal]: 5, [work]: 25 });
+		expect(finalize(result.aggregate).totalTokens).toBe(30);
 	});
 });

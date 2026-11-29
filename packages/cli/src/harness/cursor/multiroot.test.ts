@@ -6,6 +6,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { finalize } from "../shared/aggregate.js";
 import { emptyScanStats } from "../shared/window.js";
 import { loadCache } from "./cache.js";
@@ -113,4 +120,38 @@ it("looks up each folder's own account", async () => {
 		personal,
 		work,
 	]);
+});
+
+it("splits usage by data folder, and the split sums to the merged day", async () => {
+	// The personal chat was copied into the work folder, which kept the
+	// fuller copy: the whole composer counts under the work folder.
+	const copy = local("personal-chat", 1000);
+	copy.session.messages.push({
+		...copy.session.messages[1],
+		id: "reply-2",
+		timestamp: new Date(AT + 1500).toISOString(),
+	});
+	copy.tokens.set("reply-2", {
+		input: 50,
+		inputSource: "context",
+		output: 0,
+		outputSource: "reported",
+	});
+	reads[personal] = read([
+		local("personal-chat", 1000),
+		local("solo-chat", 70),
+	]);
+	reads[work] = read([copy, local("work-chat", 300)]);
+	const reading = await scan(options);
+	const days = accountDays("cursor", reading.aggregate);
+	expectAccountsSumToHarness(days);
+	expect(sessionsByAccount(days)).toEqual({
+		[testAccountId(personal)]: 1,
+		[testAccountId(work)]: 2,
+	});
+	expect(tokensByAccount(days)).toEqual({
+		[testAccountId(personal)]: 70,
+		[testAccountId(work)]: 1350,
+	});
+	expect(finalize(reading.aggregate).totalTokens).toBe(1420);
 });

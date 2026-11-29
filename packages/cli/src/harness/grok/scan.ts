@@ -223,7 +223,7 @@ export async function scanWindows(
 		sessionDates: new Map<string, Set<string>>(),
 		candidates: new Map<
 			string,
-			{ precedence: number; rows: UsageContribution[] }
+			{ precedence: number; rows: UsageContribution[]; root: string }
 		>(),
 	}));
 	const discovery = opts.roots
@@ -407,7 +407,7 @@ export async function scanWindows(
 						(precedence === held.precedence &&
 							total(windowRows) > total(held.rows))
 					)
-						candidates.set(sessionId, { precedence, rows: windowRows });
+						candidates.set(sessionId, { precedence, rows: windowRows, root });
 				}
 				onProgress?.(stats.filesFound);
 			}
@@ -443,7 +443,9 @@ export async function scanWindows(
 		}
 	}
 	for (const { aggregate, candidates, sessionDates } of targets) {
-		for (const { rows } of candidates.values()) {
+		for (const { rows, root } of candidates.values()) {
+			// A session's account is the home of the copy it was read from.
+			aggregate.account = root;
 			for (const row of rows) {
 				ingestContribution(aggregate, row);
 				const dates = sessionDates.get(row.sessionId) ?? new Set<string>();

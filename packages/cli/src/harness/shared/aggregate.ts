@@ -160,6 +160,15 @@ export type Aggregate<Seen = unknown> = {
 	usageDays: Map<string, UsageDayAcc>;
 	/** Session id -> earliest in-window timestamp. A session belongs to the day it STARTED. */
 	sessionStarts: Map<string, number>;
+
+	// THE ACCOUNT SEAM. An adapter that reads several account folders sets
+	// `account` to the folder it is reading (a local path, never sent) before
+	// it ingests that folder's records. Every response and session start lands
+	// on the account current at the time; `usage/days.ts` swaps the key for an
+	// opaque id. An adapter that never sets it records one account, `""`.
+	account?: string;
+	/** Session id -> the account its earliest record was read from. */
+	sessionAccounts: Map<string, string>;
 };
 
 /** One model's response sums inside one UTC day. */
@@ -178,7 +187,13 @@ export type UsageDayAcc = {
 	syntheticTokens: number;
 	/** Local project directories touched this day. Hashed before they leave. */
 	projectDirs: Set<string>;
+	/** The same responses split by account key, then model key. */
+	accounts: Map<string, Map<string, TokenCounts>>;
 };
+
+/** The account a record read now belongs to. */
+export const currentAccount = (agg: { account?: string }): string =>
+	agg.account ?? "";
 
 export const utcDateOf = (ms: number): string =>
 	new Date(ms).toISOString().slice(0, 10);
@@ -192,16 +207,39 @@ function usageDayAcc(agg: Aggregate<never> | Aggregate<unknown>, tsMs: number) {
 			subagentTokens: 0,
 			syntheticTokens: 0,
 			projectDirs: new Set(),
+			accounts: new Map(),
 		};
 		agg.usageDays.set(date, day);
 	}
 	return day;
 }
 
+const emptyCounts = (): TokenCounts => ({
+	input: 0,
+	output: 0,
+	cacheWrite5m: 0,
+	cacheWrite1h: 0,
+	cacheWriteUnsplit: 0,
+	cacheRead: 0,
+});
+
+function addCounts(into: TokenCounts, c: TokenCounts, sign: 1 | -1): void {
+	into.input += sign * c.input;
+	into.output += sign * c.output;
+	into.cacheWrite5m += sign * c.cacheWrite5m;
+	into.cacheWrite1h += sign * c.cacheWrite1h;
+	into.cacheWriteUnsplit += sign * c.cacheWriteUnsplit;
+	into.cacheRead += sign * c.cacheRead;
+}
+
 /**
  * Land one response's tokens on the day of its own timestamp. `sign` is -1
  * when an adapter retracts a response it counted before (Claude's dedup). An
  * untimestamped response has no day and stays in the window totals only.
+ *
+ * `account` defaults to the folder being read now. A retraction passes the
+ * account the response was counted under, so a copy that wins the dedupe moves
+ * its tokens to its own folder and the split still sums to the day.
  */
 export function noteUsageResponse(
 	agg: Aggregate<never> | Aggregate<unknown>,
@@ -211,6 +249,7 @@ export function noteUsageResponse(
 		counts: TokenCounts;
 		costUSD: number | null;
 		sidechain?: boolean;
+		account?: string;
 	},
 	sign: 1 | -1 = 1,
 ): void {
@@ -218,27 +257,23 @@ export function noteUsageResponse(
 	const day = usageDayAcc(agg, response.tsMs);
 	let m = day.models.get(response.modelKey);
 	if (!m) {
-		m = {
-			counts: {
-				input: 0,
-				output: 0,
-				cacheWrite5m: 0,
-				cacheWrite1h: 0,
-				cacheWriteUnsplit: 0,
-				cacheRead: 0,
-			},
-			costUSD: 0,
-			unpricedTokens: 0,
-		};
+		m = { counts: emptyCounts(), costUSD: 0, unpricedTokens: 0 };
 		day.models.set(response.modelKey, m);
 	}
 	const c = response.counts;
-	m.counts.input += sign * c.input;
-	m.counts.output += sign * c.output;
-	m.counts.cacheWrite5m += sign * c.cacheWrite5m;
-	m.counts.cacheWrite1h += sign * c.cacheWrite1h;
-	m.counts.cacheWriteUnsplit += sign * c.cacheWriteUnsplit;
-	m.counts.cacheRead += sign * c.cacheRead;
+	addCounts(m.counts, c, sign);
+	const accountKey = response.account ?? currentAccount(agg);
+	let account = day.accounts.get(accountKey);
+	if (!account) {
+		account = new Map();
+		day.accounts.set(accountKey, account);
+	}
+	let accountModel = account.get(response.modelKey);
+	if (!accountModel) {
+		accountModel = emptyCounts();
+		account.set(response.modelKey, accountModel);
+	}
+	addCounts(accountModel, c, sign);
 	if (response.costUSD === null) m.unpricedTokens += sign * countsTotal(c);
 	else m.costUSD += sign * response.costUSD;
 	if (response.sidechain) day.subagentTokens += sign * countsTotal(c);
@@ -253,7 +288,15 @@ export function noteSyntheticTokens(
 	usageDayAcc(agg, tsMs).syntheticTokens += tokens;
 }
 
-/** Remember the earliest timestamp seen for a session: that is the day it started. */
+/**
+ * Remember the earliest timestamp seen for a session: that is the day it
+ * started.
+ *
+ * THE SESSION ACCOUNT RULE. A session copied into several account folders
+ * counts once, under the account its earliest record was read from. On a tie
+ * (an identical copy) the account read first keeps it, and every adapter reads
+ * its folders in a fixed discovery order, so the choice is deterministic.
+ */
 export function noteSessionStart(
 	agg: Aggregate<never> | Aggregate<unknown>,
 	sessionId: string,
@@ -261,7 +304,10 @@ export function noteSessionStart(
 ): void {
 	if (tsMs === null) return;
 	const held = agg.sessionStarts.get(sessionId);
-	if (held === undefined || tsMs < held) agg.sessionStarts.set(sessionId, tsMs);
+	if (held === undefined || tsMs < held) {
+		agg.sessionStarts.set(sessionId, tsMs);
+		agg.sessionAccounts.set(sessionId, currentAccount(agg));
+	}
 }
 
 /** A project belongs to every day it was touched. */
@@ -318,6 +364,7 @@ export function createAggregate<Seen = unknown>(): Aggregate<Seen> {
 		seen: new Map(),
 		usageDays: new Map(),
 		sessionStarts: new Map(),
+		sessionAccounts: new Map(),
 	};
 }
 

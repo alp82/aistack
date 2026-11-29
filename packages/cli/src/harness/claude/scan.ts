@@ -107,6 +107,8 @@ export async function scan(
 	stats.sourceDiscoveryComplete = discovery.complete;
 	for (const root of discovery.roots) {
 		if (!(await exists(root))) continue;
+		// Each transcript root is one account folder (a profile's projects/).
+		agg.account = root;
 		for await (const file of walkJsonl(root)) {
 			stats.filesFound++;
 

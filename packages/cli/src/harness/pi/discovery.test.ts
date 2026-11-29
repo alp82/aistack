@@ -6,6 +6,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { finalize } from "../shared/aggregate.js";
 import { piAdapter } from "./adapter.js";
 
@@ -102,5 +109,24 @@ describe("pi account discovery", () => {
 		session(join(home, "work-pi", "sessions"), B, [200]);
 		vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "work-pi"));
 		expect(await piAdapter.detect({ sinceMs })).toBe(true);
+	});
+
+	test("splits usage by home, and the split sums to the merged day", async () => {
+		const C = "019f8fe7-0000-7000-8000-00000000000c";
+		session(defaultSessions(), A, [100]);
+		session(join(home, "work-pi", "sessions"), B, [200, 3]);
+		// Copied into the work home, which kept appending: the copied entry
+		// counts under the home read first, the new one under the work home.
+		session(defaultSessions(), C, [10]);
+		session(join(home, "work-pi", "sessions"), C, [10, 5]);
+		vi.stubEnv("PI_CODING_AGENT_DIR", join(home, "work-pi"));
+		const result = await piAdapter.scan({ sinceMs });
+		const days = accountDays("pi", result.aggregate);
+		expectAccountsSumToHarness(days);
+		const personal = testAccountId(defaultSessions());
+		const work = testAccountId(join(home, "work-pi", "sessions"));
+		expect(sessionsByAccount(days)).toEqual({ [personal]: 2, [work]: 1 });
+		expect(tokensByAccount(days)).toEqual({ [personal]: 110, [work]: 208 });
+		expect(finalize(result.aggregate).totalTokens).toBe(318);
 	});
 });

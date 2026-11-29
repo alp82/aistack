@@ -6,6 +6,13 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { finalize } from "../shared/aggregate.js";
 import { opencodeAdapter } from "./adapter.js";
 
@@ -117,5 +124,23 @@ describe("opencode store discovery", () => {
 		store(join(home, "work.db"), [{ id: "msg_b", output: 200 }]);
 		vi.stubEnv("OPENCODE_DB", join(home, "work.db"));
 		expect(await opencodeAdapter.detect({ sinceMs })).toBe(true);
+	});
+
+	test("splits usage by store, and the split sums to the merged day", async () => {
+		store(defaultStore(), [{ id: "msg_a", output: 100 }]);
+		store(join(home, "work", "opencode", "opencode.db"), [
+			{ id: "msg_a", output: 100 },
+			{ id: "msg_b", output: 50 },
+		]);
+		vi.stubEnv("XDG_DATA_HOME", join(home, "work"));
+		const result = await opencodeAdapter.scan({ sinceMs });
+		const days = accountDays("opencode", result.aggregate);
+		expectAccountsSumToHarness(days);
+		const personal = testAccountId(join(home, ".local", "share", "opencode"));
+		const work = testAccountId(join(home, "work", "opencode"));
+		// The copied message and its session count once, under the store read first.
+		expect(sessionsByAccount(days)).toEqual({ [personal]: 1 });
+		expect(tokensByAccount(days)).toEqual({ [personal]: 100, [work]: 50 });
+		expect(finalize(result.aggregate).totalTokens).toBe(150);
 	});
 });

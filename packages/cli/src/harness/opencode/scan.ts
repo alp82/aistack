@@ -83,35 +83,44 @@ async function dbFilesIn(root: string): Promise<string[]> {
  * beside the discovered ones: the shell that set it is one account of several.
  * One store reached by two paths is read once; the fold's message-id dedup
  * covers a store copied for a second account.
+ *
+ * `account` is the data folder a store was found in (channel stores such as
+ * `opencode-beta.db` share their folder's account), or the store itself for
+ * `$OPENCODE_DB`. A message copied into two stores counts under the store
+ * read first.
  */
-async function storeFiles(roots?: string[]): Promise<string[]> {
+async function storeFiles(
+	roots?: string[],
+): Promise<{ file: string; account: string }[]> {
 	const dirs = roots ?? (await opencodeDataDirs()).homes;
-	const candidates: string[] = [];
-	for (const root of dirs) candidates.push(...(await dbFilesIn(root)));
+	const candidates: { file: string; account: string }[] = [];
+	for (const root of dirs)
+		for (const file of await dbFilesIn(root))
+			candidates.push({ file, account: root });
 	const override = roots ? undefined : process.env.OPENCODE_DB?.trim();
 	// opencode resolves a relative override under the active data home.
-	if (override)
-		candidates.push(
-			path.resolve(
-				process.env.XDG_DATA_HOME?.trim() ||
-					path.join(homedir(), ".local", "share"),
-				"opencode",
-				override,
-			),
+	if (override) {
+		const file = path.resolve(
+			process.env.XDG_DATA_HOME?.trim() ||
+				path.join(homedir(), ".local", "share"),
+			"opencode",
+			override,
 		);
-	const files: string[] = [];
+		candidates.push({ file, account: file });
+	}
+	const files: { file: string; account: string }[] = [];
 	const seen = new Set<string>();
-	for (const file of candidates) {
-		let key = file;
+	for (const candidate of candidates) {
+		let key = candidate.file;
 		try {
-			key = await realpath(file);
+			key = await realpath(candidate.file);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
 				traceError("opencode database path resolution", error, "warn");
 		}
 		if (seen.has(key)) continue;
 		seen.add(key);
-		files.push(file);
+		files.push(candidate);
 	}
 	return files;
 }
@@ -185,9 +194,10 @@ export async function scan(
 	const state = createDbFoldState();
 	readConfiguredMcpServers(agg, state, opts.configFile);
 
-	for (const file of await storeFiles(opts.roots)) {
+	for (const { file, account } of await storeFiles(opts.roots)) {
 		stats.filesFound++;
 		agg.files++;
+		agg.account = account;
 		try {
 			if (open === null) throw readError("sqlite-unsupported");
 			readDb(agg, state, open, file, sinceMs);
@@ -508,7 +518,7 @@ export async function detectOpencode(opts: {
 	const open = await loadSqlite();
 	if (open === null) return false;
 
-	for (const file of await storeFiles(opts.roots)) {
+	for (const { file } of await storeFiles(opts.roots)) {
 		if (!(await exists(file))) continue;
 		let db: SqliteDb | null = null;
 		try {

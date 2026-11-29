@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
 	clearToken,
+	getHarnessAccountId,
 	getProjectWorkspaceId,
 	getToken,
 	saveExcludedPaths,
@@ -145,6 +146,65 @@ describe("clearToken", () => {
 
 	test("is a no-op when the file does not exist", () => {
 		expect(() => clearToken(PROD, file)).not.toThrow();
+	});
+});
+
+describe("getHarnessAccountId", () => {
+	test("mints one opaque id per harness folder and keeps it", () => {
+		const accountsFile = join(dir, "accounts.json");
+		const ids = [
+			"AAAAAAAAAAAAAAAAAAAAAA",
+			"BBBBBBBBBBBBBBBBBBBBBB",
+			"CCCCCCCCCCCCCCCCCCCCCC",
+		];
+		const createId = () => ids.shift() as string;
+		const deps = { file: accountsFile, createId };
+		expect(
+			getHarnessAccountId("claude-code", "/h/.claude/projects", deps),
+		).toBe("AAAAAAAAAAAAAAAAAAAAAA");
+		expect(
+			getHarnessAccountId("claude-code", "/h/.claude-work/projects", deps),
+		).toBe("BBBBBBBBBBBBBBBBBBBBBB");
+		// The same folder under another harness is another account.
+		expect(getHarnessAccountId("codex", "/h/.claude/projects", deps)).toBe(
+			"CCCCCCCCCCCCCCCCCCCCCC",
+		);
+		expect(
+			getHarnessAccountId("claude-code", "/h/.claude/projects", deps),
+		).toBe("AAAAAAAAAAAAAAAAAAAAAA");
+		expect(JSON.parse(readFileSync(accountsFile, "utf-8"))).toEqual({
+			"claude-code": {
+				"/h/.claude/projects": "AAAAAAAAAAAAAAAAAAAAAA",
+				"/h/.claude-work/projects": "BBBBBBBBBBBBBBBBBBBBBB",
+			},
+			codex: { "/h/.claude/projects": "CCCCCCCCCCCCCCCCCCCCCC" },
+		});
+	});
+
+	test("replaces a damaged entry and survives a damaged file", () => {
+		const accountsFile = join(dir, "accounts.json");
+		writeFileSync(
+			accountsFile,
+			JSON.stringify({ codex: { "/h/.codex": "short" } }),
+		);
+		const deps = {
+			file: accountsFile,
+			createId: () => "DDDDDDDDDDDDDDDDDDDDDD",
+		};
+		expect(getHarnessAccountId("codex", "/h/.codex", deps)).toBe(
+			"DDDDDDDDDDDDDDDDDDDDDD",
+		);
+		writeFileSync(accountsFile, "{not json");
+		expect(getHarnessAccountId("codex", "/h/.codex", deps)).toBe(
+			"DDDDDDDDDDDDDDDDDDDDDD",
+		);
+	});
+
+	test("a real id is 22 base64url characters", () => {
+		const id = getHarnessAccountId("pi", "/h/.pi", {
+			file: join(dir, "accounts.json"),
+		});
+		expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
 	});
 });
 

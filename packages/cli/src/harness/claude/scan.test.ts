@@ -8,6 +8,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { createAggregate, finalize } from "./analyzer.js";
 import { assistant } from "./fixtures.js";
 import { scan, windowStartMs } from "./scan.js";
@@ -131,6 +138,71 @@ describe("scan", () => {
 		expect(historical.usageDays.get("2026-07-20")?.projectDirs).toEqual(
 			recent.usageDays.get("2026-07-20")?.projectDirs,
 		);
+	});
+
+	it("splits usage by account folder, and the split sums to the merged day", async () => {
+		const alpha = join(root, "alpha");
+		const beta = join(root, "beta");
+		const shared = [
+			{
+				...assistant({
+					id: "m-shared",
+					requestId: "r-shared",
+					sessionId: "shared",
+					usage: { input_tokens: 40, output_tokens: 4 },
+				}),
+				uuid: "u-shared",
+			},
+		];
+		writeTranscript("alpha/project/personal.jsonl", [
+			assistant({
+				id: "m1",
+				requestId: "r1",
+				sessionId: "personal",
+				usage: { input_tokens: 100, output_tokens: 10 },
+			}),
+			assistant({
+				id: "m2",
+				requestId: "r2",
+				sessionId: "personal",
+				model: "claude-sonnet-5",
+				usage: {
+					input_tokens: 5,
+					output_tokens: 1,
+					cache_read_input_tokens: 50,
+				},
+			}),
+		]);
+		writeTranscript("alpha/project/shared.jsonl", shared);
+		// The same session copied into the second account folder.
+		writeTranscript("beta/project/shared.jsonl", shared);
+		writeTranscript("beta/project/work.jsonl", [
+			assistant({
+				id: "m3",
+				requestId: "r3",
+				sessionId: "work",
+				usage: {
+					input_tokens: 300,
+					output_tokens: 30,
+					cache_creation_input_tokens: 9,
+				},
+			}),
+		]);
+		const agg = createAggregate();
+		await scan(agg, { roots: [alpha, beta] });
+		const days = accountDays("claude-code", agg);
+		expectAccountsSumToHarness(days);
+		expect(sessionsByAccount(days)).toEqual({
+			[testAccountId(alpha)]: 2,
+			[testAccountId(beta)]: 1,
+		});
+		expect(tokensByAccount(days)).toEqual({
+			[testAccountId(alpha)]: 210,
+			[testAccountId(beta)]: 339,
+		});
+		// The merged harness totals are unchanged by the split.
+		expect(finalize(agg).totalTokens).toBe(549);
+		expect(finalize(agg).sessions).toBe(3);
 	});
 
 	it("skips a file whose mtime predates the window, without reading it", async () => {

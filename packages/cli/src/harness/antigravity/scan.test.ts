@@ -13,6 +13,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountDays } from "../../usage/accounts.testkit.js";
 import { createAggregate } from "./analyzer.js";
 import { MODEL, PROVIDER, writeConversation } from "./fixtures.js";
 import { antigravityHomes, detectAntigravity, scan } from "./scan.js";
@@ -260,6 +261,24 @@ describe("scan", () => {
 		const { agg, stats } = await run([home, backup]);
 		expect(stats.filesRead).toBe(2);
 		expect(agg.byModel.get("google:gemini-3.6-flash")?.messages).toBe(1);
+	});
+
+	it("records one account: every signed-in account shares one folder", async () => {
+		writeConversation(home, {
+			cascadeId: "c1",
+			steps: [neonResponse(1, T0)],
+			gens: [neonGen(1)],
+		});
+		const backup = join(dir, "home", ".gemini", "antigravity-backup");
+		writeConversation(backup, {
+			cascadeId: "c2",
+			steps: [neonResponse(1, T0 + 60_000)],
+			gens: [neonGen(1)],
+		});
+		const { agg } = await run([home, backup]);
+		const days = accountDays("antigravity", agg);
+		expect(days.size).toBeGreaterThan(0);
+		for (const day of days.values()) expect(day).not.toHaveProperty("accounts");
 	});
 
 	it("counts built-in tool steps and keeps their arguments local", async () => {

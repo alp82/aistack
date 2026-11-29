@@ -264,6 +264,13 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		}
 	const owns = (index: number) => (row: { session: string }) =>
 		owner.get(row.session)?.folder === index;
+	// A second data folder is usually a second Cursor login, so each folder is
+	// one account, and a composer counts under the folder that owns it.
+	const folderRoots = roots;
+	const accountOf = (session: string): string => {
+		const folder = owner.get(session)?.folder;
+		return folder === undefined ? "" : (folderRoots[folder] ?? "");
+	};
 	const local: LocalRead = {
 		sessions: folders.flatMap((f, index) =>
 			f.local.sessions.filter(
@@ -321,6 +328,7 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		}
 		if (firstTime !== null) {
 			aggregate.sessions.add(session.id);
+			aggregate.account = accountOf(session.id);
 			noteSessionStart(aggregate, session.id, firstTime);
 		}
 	}
@@ -341,6 +349,7 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		sessionDates.set(session, dates);
 		if (tsMs < options.sinceMs || tsMs > now) continue;
 		const model = normalizeModel(contribution.model);
+		aggregate.account = accountOf(session);
 		const counts: TokenCounts = {
 			input: buckets.input ?? 0,
 			output: buckets.output ?? 0,

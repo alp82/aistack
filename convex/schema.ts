@@ -539,6 +539,18 @@ export const UsageModelDay = v.object({
   pricingTable: v.optional(v.string()),
 })
 
+/**
+ * One account's share of a harness day (`workflow-rules` `UsageAccountDay`).
+ * `account` is an opaque per-machine id; folder paths and names never travel.
+ * The store keeps these in `measuredAccountEvidence`, never on the day row.
+ */
+export const UsageAccountDay = v.object({
+  account: v.string(),
+  sessions: v.number(),
+  tokens: UsageTokens,
+  models: v.array(v.object({ model: v.string(), tokens: UsageTokens })),
+})
+
 export const UsageHarnessDay = v.object({
   harness: v.string(),
   /** Sessions that STARTED this day. */
@@ -552,6 +564,11 @@ export const UsageHarnessDay = v.object({
   /** Tokens spent inside subagent turns, all models. */
   subagentTokens: v.number(),
   excludedTokens: v.object({ unpriced: v.number(), synthetic: v.number() }),
+  /**
+   * The day split by harness account, sent only when the machine's scan saw
+   * two or more accounts. Additive and optional: an older CLI never sends it.
+   */
+  accounts: v.optional(v.array(UsageAccountDay)),
 })
 
 /** One UTC day of one machine's usage: combinable atoms only, no share and no mean. */
@@ -1435,6 +1452,23 @@ export default defineSchema({
   measuredWorkspaceEvidence: defineTable({
     harnesses: v.array(v.object({ harness: v.string(), packed: v.string() })),
   }),
+
+  // The per-account split of one stored day (`usage.harnesses[].accounts`),
+  // one row per (stack, machine, date) that has one. It sits apart from
+  // `measuredDays` so no Stats, Usage, manifest or leaderboard read loads it;
+  // only the owner's internal read and the day store touch it. The day's
+  // fingerprint still covers it, so the manifest diff sees it.
+  measuredAccountEvidence: defineTable({
+    stackId: v.id('stacks'),
+    machine: v.optional(v.string()),
+    date: v.string(),
+    harnesses: v.array(v.object({
+      harness: v.string(),
+      accounts: v.array(UsageAccountDay),
+    })),
+  })
+    .index('by_stack_machine_date', ['stackId', 'machine', 'date'])
+    .index('by_stack_date', ['stackId', 'date']),
 
   // The live inventory (ADR-0011): one row per (stack, machine, harness),
   // REPLACED on every sync. What the day wire does not carry: the installed

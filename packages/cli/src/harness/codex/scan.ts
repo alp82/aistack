@@ -188,6 +188,9 @@ export async function scanWindows(
 		});
 		if (!eligible.length) continue;
 		for (const { aggregate, stats, onProgress } of eligible) {
+			// The rollout's account is the home of the copy chosen above: the
+			// longest copy, or the home read first when copies are equal.
+			aggregate.account = root;
 			aggregate.files++;
 			stats.filesRead++;
 			if (aggregate.files % 20 === 0) onProgress?.(aggregate.files);

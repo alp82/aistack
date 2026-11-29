@@ -11,6 +11,13 @@ import { finalize } from "../harness/shared/aggregate.js";
 import { BUILTIN_TOOLS, EMPTY_OPT_INS } from "../harness/shared/allowlist.js";
 import { buildPayload } from "../harness/shared/payload.js";
 import { emptyScanStats } from "../harness/shared/window.js";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "./accounts.testkit.js";
 import { buildMeasuredDays, buildUsageDays, mergeUsageDays } from "./days.js";
 
 const NOW = Date.parse("2026-07-25T12:00:00.000Z");
@@ -149,6 +156,143 @@ describe("buildUsageDays", () => {
 			oneHour: 10,
 			unsplit: 0,
 		});
+	});
+});
+
+describe("the per-account split", () => {
+	const A = "/home/me/.claude/projects";
+	const B = "/home/me/.claude-work/projects";
+
+	function twoAccounts() {
+		const agg = createAggregate();
+		agg.account = A;
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m1",
+				requestId: "r1",
+				timestamp: "2026-07-20T10:00:00.000Z",
+				sessionId: "personal",
+				usage: { input_tokens: 100, output_tokens: 10 },
+			}),
+			{ projectDir: "/p/one" },
+		);
+		// A session copied into both folders, read first from A.
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m2",
+				requestId: "r2",
+				timestamp: "2026-07-20T11:00:00.000Z",
+				sessionId: "copied",
+				usage: { input_tokens: 7, output_tokens: 3 },
+			}),
+			{ projectDir: "/p/one" },
+		);
+		agg.account = B;
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m2",
+				requestId: "r2",
+				timestamp: "2026-07-20T11:00:00.000Z",
+				sessionId: "copied",
+				usage: { input_tokens: 7, output_tokens: 3 },
+			}),
+			{ projectDir: "/p/one" },
+		);
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m3",
+				requestId: "r3",
+				timestamp: "2026-07-21T09:00:00.000Z",
+				sessionId: "work",
+				model: "claude-sonnet-5",
+				usage: {
+					input_tokens: 200,
+					output_tokens: 20,
+					cache_read_input_tokens: 1000,
+					cache_creation_input_tokens: 30,
+					cache_creation: {
+						ephemeral_5m_input_tokens: 20,
+						ephemeral_1h_input_tokens: 10,
+					},
+				},
+			}),
+			{ projectDir: "/p/two" },
+		);
+		return agg;
+	}
+
+	test("splits each day across accounts and sums exactly to the merged day", () => {
+		const days = accountDays("claude-code", twoAccounts());
+		expectAccountsSumToHarness(days);
+		expect(sessionsByAccount(days)).toEqual({
+			[testAccountId(A)]: 2,
+			[testAccountId(B)]: 1,
+		});
+		// The copied response counts once, under the folder read first.
+		expect(tokensByAccount(days)).toEqual({
+			[testAccountId(A)]: 120,
+			[testAccountId(B)]: 1250,
+		});
+	});
+
+	test("a copy that supersedes an earlier one moves its tokens to the copy kept", () => {
+		const agg = createAggregate();
+		agg.account = A;
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m1",
+				requestId: "r1",
+				sessionId: "s",
+				usage: { input_tokens: 10, output_tokens: 1 },
+			}),
+			{},
+		);
+		agg.account = B;
+		ingestRecord(
+			agg,
+			assistant({
+				id: "m1",
+				requestId: "r1",
+				sessionId: "s",
+				usage: { input_tokens: 10, output_tokens: 50 },
+			}),
+			{},
+		);
+		const days = accountDays("claude-code", agg);
+		expectAccountsSumToHarness(days);
+		// The session started in A's copy first; its one response is B's.
+		expect(sessionsByAccount(days)).toEqual({ [testAccountId(A)]: 1 });
+		expect(tokensByAccount(days)).toEqual({ [testAccountId(B)]: 60 });
+		const [day] = days.values();
+		expect(day?.accounts?.map((a) => a.account).sort()).toEqual(
+			[testAccountId(A), testAccountId(B)].sort(),
+		);
+	});
+
+	test("one account sends no split, so the day keeps its old bytes", () => {
+		const agg = fixture();
+		const withIds = accountDays("claude-code", agg);
+		for (const day of withIds.values())
+			expect(day).not.toHaveProperty("accounts");
+		const plain = buildUsageDays({
+			harness: "claude-code",
+			aggregate: agg,
+			publishCost: false,
+			projectWorkspaceId: () => "WWWWWWWWWWWWWWWWWWWWWW",
+		});
+		expect([...withIds.values()]).toEqual([...plain.values()]);
+	});
+
+	test("account folders never reach the bytes", () => {
+		const days = accountDays("claude-code", twoAccounts());
+		const bytes = JSON.stringify([...days.values()]);
+		expect(bytes).not.toContain("/home/me");
+		expect(bytes).not.toContain(".claude");
 	});
 });
 

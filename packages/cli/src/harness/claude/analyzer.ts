@@ -52,6 +52,7 @@ import {
 	cleanName,
 	countsTotal,
 	createAggregate as createSharedAggregate,
+	currentAccount,
 	emptyUsage,
 	noteProjectDay,
 	noteSessionStart,
@@ -95,6 +96,8 @@ type Contribution = {
 	fallbackAttempts: number;
 	/** Mirror-suspected iterations with no `model` field - skipped, not billed. */
 	untypedMirrors: number;
+	/** The account folder this copy was read from; a retraction undoes it there. */
+	account: string;
 };
 
 type SeenEntry = { requestId: string | null; contribution: Contribution };
@@ -490,7 +493,13 @@ function ingestAssistant(agg: Aggregate, rec: Obj, tsMs: number | null): void {
 	if (tsMs === null) agg.untimestampedResponses++;
 
 	const sidechain = rec.isSidechain === true;
-	const contribution = buildContribution(usage, model, sidechain, tsMs);
+	const contribution = buildContribution(
+		usage,
+		model,
+		sidechain,
+		tsMs,
+		currentAccount(agg),
+	);
 
 	if (messageId === null) {
 		// No dedup key available - count it and record that we were unprotected.
@@ -591,6 +600,7 @@ function buildContribution(
 	model: string,
 	sidechain: boolean,
 	tsMs: number | null,
+	account: string,
 ): Contribution {
 	const modelKey = modelKeyFor(model, asStr(usage.speed));
 	const entries: Entry[] = [makeEntry(modelKey, readCounts(usage), tsMs)];
@@ -661,6 +671,7 @@ function buildContribution(
 		mirroredIterationTypes: [...mirrored],
 		fallbackAttempts,
 		untypedMirrors,
+		account,
 	};
 }
 
@@ -690,7 +701,14 @@ function applyContribution(
 		else m.costUSD += sign * costUSD;
 		noteUsageResponse(
 			agg,
-			{ tsMs: c.tsMs, modelKey, counts, costUSD, sidechain: c.sidechain },
+			{
+				tsMs: c.tsMs,
+				modelKey,
+				counts,
+				costUSD,
+				sidechain: c.sidechain,
+				account: c.account,
+			},
 			sign,
 		);
 	});

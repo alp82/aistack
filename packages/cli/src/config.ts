@@ -242,6 +242,52 @@ export function getProjectWorkspaceId(
 	return workspaceId;
 }
 
+const ACCOUNTS_FILE = join(CONFIG_DIR, "accounts.json");
+
+type AccountsData = Record<string, Record<string, string>>;
+
+function readAccounts(file: string): AccountsData {
+	if (!existsSync(file)) return {};
+	try {
+		const raw = JSON.parse(readFileSync(file, "utf-8"));
+		const data: AccountsData = {};
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return data;
+		for (const [harness, folders] of Object.entries(raw)) {
+			if (!folders || typeof folders !== "object" || Array.isArray(folders))
+				continue;
+			data[harness] = {};
+			for (const [key, id] of Object.entries(folders))
+				if (typeof id === "string" && PROJECT_WORKSPACE_ID_RE.test(id))
+					data[harness][key] = id;
+		}
+		return data;
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * The opaque id of one harness account folder on this machine (a Claude
+ * profile, a Codex home, a Cursor data folder). Minted at random once and kept
+ * in `~/.config/aistack/accounts.json`, the way a project workspace id is: the
+ * folder path stays in that local file, and only the id is ever published.
+ */
+export function getHarnessAccountId(
+	harness: string,
+	accountKey: string,
+	deps: { file?: string; createId?: () => string } = {},
+): string {
+	const file = deps.file ?? ACCOUNTS_FILE;
+	const data = readAccounts(file);
+	const held = data[harness]?.[accountKey];
+	if (held) return held;
+	const id = (deps.createId ?? (() => randomBytes(16).toString("base64url")))();
+	data[harness] = { ...data[harness], [accountKey]: id };
+	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+	writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
+	return id;
+}
+
 export function getExcludedPaths(
 	directory: string,
 	file: string = PROJECTS_FILE,

@@ -122,6 +122,9 @@ export async function scan(
 	stats.sourceDiscoveryComplete = discovery.complete;
 	for (const root of discovery.homes) {
 		if (!(await exists(root))) continue;
+		// Each session root is one account folder. An entry copied into two
+		// roots is folded once, under the root read first.
+		agg.account = root;
 		for await (const file of walkSessions(root)) {
 			stats.filesFound++;
 

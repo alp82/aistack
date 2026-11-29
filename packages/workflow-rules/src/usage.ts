@@ -81,6 +81,49 @@ export type UsageModelDay = {
 	pricingTable?: string;
 };
 
+/**
+ * HARNESS ACCOUNTS. A harness can keep several account folders on one machine
+ * (`~/.claude*`, `~/.codex-work`, a second Cursor `--user-data-dir`). The CLI
+ * reads them all and merges them; `accounts` records how the merged day splits
+ * across them, for the owner only. No surface reads it.
+ *
+ * An account is an opaque, random identifier the CLI mints once per (harness,
+ * folder) and keeps in `~/.config/aistack/accounts.json`, exactly like a
+ * project workspace identifier. Folder paths, account names and emails never
+ * leave the machine.
+ *
+ * ABSENT UNLESS THE HARNESS SPLITS. A harness whose scan saw one account (or
+ * cannot tell accounts apart) sends no `accounts`, so its day keeps the
+ * fingerprint it had before the field existed and nothing is resent. When the
+ * scan saw two or more accounts, every day of that harness carries the split,
+ * and the split sums exactly to the day: account sessions to `sessions`, and
+ * account model tokens to `models`, bucket by bucket.
+ *
+ * A response or session copied into two folders counts once, under the
+ * account of the copy the adapter's own dedupe kept (see `noteSessionStart` and
+ * each adapter's copy rule in the CLI).
+ */
+export const HARNESS_ACCOUNT_LIMIT = 32;
+/** Per-account model entries one day may carry across every harness. */
+export const ACCOUNT_MODEL_ENTRY_LIMIT = 1_024;
+export const HARNESS_ACCOUNT_ID_RE = PROJECT_WORKSPACE_ID_RE;
+/**
+ * Harnesses whose local data cannot tell accounts apart. Antigravity keeps
+ * every signed-in account in one shared folder, so it always records one.
+ */
+export const SINGLE_ACCOUNT_HARNESSES: readonly string[] = ["antigravity"];
+
+export type UsageAccountModelDay = { model: string; tokens: UsageTokens };
+
+export type UsageAccountDay = {
+	/** Opaque per-machine account identifier, a 22-character base64url string. */
+	account: string;
+	/** Sessions that STARTED this day under this account. */
+	sessions: number;
+	tokens: UsageTokens;
+	models: readonly UsageAccountModelDay[];
+};
+
 export type UsageHarnessDay = ProjectWorkspaceEvidence & {
 	harness: string;
 	workspaceEvidenceIncomplete?: true;
@@ -90,6 +133,8 @@ export type UsageHarnessDay = ProjectWorkspaceEvidence & {
 	/** Tokens spent inside subagent turns, all models. */
 	subagentTokens: number;
 	excludedTokens: { unpriced: number; synthetic: number };
+	/** The day split by account, sorted by id. Absent for a one-account scan. */
+	accounts?: readonly UsageAccountDay[];
 };
 
 export type UsageDay = { harnesses: readonly UsageHarnessDay[] };
@@ -324,6 +369,127 @@ export function foldUsageDays(
 			),
 		excludedTokens,
 	};
+}
+
+export type AccountUsageModel = {
+	model: string;
+	tokens: UsageTokens;
+	totalTokens: number;
+};
+
+export type AccountUsageAccount = {
+	account: string;
+	/** Days on which this account had sessions or tokens. */
+	activeDays: number;
+	sessions: number;
+	tokens: UsageTokens;
+	totalTokens: number;
+	models: readonly AccountUsageModel[];
+};
+
+export type AccountUsageHarness = {
+	harness: string;
+	/** False for a harness whose local data cannot tell accounts apart. */
+	accountsDistinguished: boolean;
+	/** Days that carried a per-account split. */
+	splitDays: number;
+	/** Days with usage but no split: one account, an older CLI, or a harness that cannot tell. */
+	unsplitDays: number;
+	accounts: readonly AccountUsageAccount[];
+	/** What the unsplit days hold, as one figure. */
+	unsplit: { sessions: number; tokens: UsageTokens; totalTokens: number };
+};
+
+/**
+ * Fold one machine's days into per-harness account totals, for the owner's
+ * internal read. Account identifiers are per machine, so never fold two
+ * machines together. Accounts sort by tokens desc then id, models likewise.
+ */
+export function foldAccountUsage(
+	days: readonly { date: string; usage: UsageDay }[],
+): AccountUsageHarness[] {
+	type Acc = {
+		dates: Set<string>;
+		sessions: number;
+		tokens: UsageTokens;
+		models: Map<string, UsageTokens>;
+	};
+	const harnesses = new Map<
+		string,
+		{
+			splitDays: number;
+			unsplitDays: number;
+			accounts: Map<string, Acc>;
+			unsplit: { sessions: number; tokens: UsageTokens };
+		}
+	>();
+	for (const day of days) {
+		for (const h of day.usage.harnesses) {
+			const held = harnesses.get(h.harness) ?? {
+				splitDays: 0,
+				unsplitDays: 0,
+				accounts: new Map<string, Acc>(),
+				unsplit: { sessions: 0, tokens: emptyUsageTokens() },
+			};
+			harnesses.set(h.harness, held);
+			if (!h.accounts) {
+				held.unsplitDays++;
+				held.unsplit.sessions += h.sessions;
+				for (const m of h.models) addUsageTokens(held.unsplit.tokens, m.tokens);
+				continue;
+			}
+			held.splitDays++;
+			for (const a of h.accounts) {
+				const acc = held.accounts.get(a.account) ?? {
+					dates: new Set<string>(),
+					sessions: 0,
+					tokens: emptyUsageTokens(),
+					models: new Map<string, UsageTokens>(),
+				};
+				held.accounts.set(a.account, acc);
+				acc.dates.add(day.date);
+				acc.sessions += a.sessions;
+				addUsageTokens(acc.tokens, a.tokens);
+				for (const m of a.models) {
+					const tokens = acc.models.get(m.model) ?? emptyUsageTokens();
+					addUsageTokens(tokens, m.tokens);
+					acc.models.set(m.model, tokens);
+				}
+			}
+		}
+	}
+	const byTokens =
+		<T extends { totalTokens: number }>(key: (row: T) => string) =>
+		(a: T, b: T) =>
+			b.totalTokens - a.totalTokens || key(a).localeCompare(key(b));
+	return [...harnesses.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([harness, held]) => ({
+			harness,
+			accountsDistinguished: !SINGLE_ACCOUNT_HARNESSES.includes(harness),
+			splitDays: held.splitDays,
+			unsplitDays: held.unsplitDays,
+			accounts: [...held.accounts.entries()]
+				.map(([account, acc]) => ({
+					account,
+					activeDays: acc.dates.size,
+					sessions: acc.sessions,
+					tokens: acc.tokens,
+					totalTokens: totalOfTokens(acc.tokens),
+					models: [...acc.models.entries()]
+						.map(([model, tokens]) => ({
+							model,
+							tokens,
+							totalTokens: totalOfTokens(tokens),
+						}))
+						.sort(byTokens((m) => m.model)),
+				}))
+				.sort(byTokens((a) => a.account)),
+			unsplit: {
+				...held.unsplit,
+				totalTokens: totalOfTokens(held.unsplit.tokens),
+			},
+		}));
 }
 
 /** JSON with object keys sorted at every depth, so key order never changes the hash. */

@@ -94,6 +94,11 @@ function deps(
 		now: () => NOW,
 		getTokenImpl: () => "tok_1",
 		getProjectWorkspaceIdImpl: () => "AAAAAAAAAAAAAAAAAAAAAA",
+		getHarnessAccountIdImpl: (harness, key) =>
+			createHash("sha256")
+				.update(`${harness}\0${key}`)
+				.digest("base64url")
+				.slice(0, 22),
 		loadConfigImpl: async () =>
 			over.config ?? { config: FETCHED, source: "fetched" },
 		adaptersImpl: async () => [FAKE_CLAUDE_ADAPTER],
@@ -125,6 +130,52 @@ const FAKE_CLAUDE_ADAPTER: HarnessAdapter = {
 };
 
 describe("stageSync", () => {
+	test("sends a per-account split for a multi-account harness and keeps folders local", async () => {
+		const aggregate = createAggregate();
+		aggregate.account = "/home/u/.claude/projects";
+		ingestRecord(
+			aggregate,
+			assistant({ sessionId: "a", timestamp: "2026-07-20T12:00:00Z" }),
+			{ projectDir: "-home-u-p" },
+		);
+		aggregate.account = "/home/u/.claude-work/projects";
+		ingestRecord(
+			aggregate,
+			assistant({ sessionId: "b", timestamp: "2026-07-20T13:00:00Z" }),
+			{ projectDir: "-home-u-p" },
+		);
+		const resolved: string[] = [];
+		const staged = await stageSync(
+			deps({
+				adaptersImpl: () => [
+					{
+						...FAKE_CLAUDE_ADAPTER,
+						scan: async () => ({
+							aggregate,
+							stats: STATS,
+							workflow: aggregate.workflow.finish(),
+							workflowLocal: aggregate.workflowLocal,
+						}),
+					},
+				],
+				getHarnessAccountIdImpl: (harness, key) => {
+					resolved.push(`${harness} ${key}`);
+					return key.includes("work") ? "W".repeat(22) : "P".repeat(22);
+				},
+			}),
+		);
+		const harness = staged.body.measuredDays?.days[0]?.usage?.harnesses[0];
+		expect(harness?.accounts?.map((a) => [a.account, a.sessions])).toEqual([
+			["P".repeat(22), 1],
+			["W".repeat(22), 1],
+		]);
+		expect([...new Set(resolved)].sort()).toEqual([
+			"claude-code /home/u/.claude-work/projects",
+			"claude-code /home/u/.claude/projects",
+		]);
+		expect(staged.bodyJson).not.toContain("/home/u");
+	});
+
 	test("defers unresolved Claude workspace aliases during a partial read, keeping resolved IDs", async () => {
 		const aggregate = createAggregate();
 		const date = "2026-07-20";

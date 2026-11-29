@@ -30,6 +30,7 @@ import {
 } from "@aistack/workflow-rules";
 import { fetchDayManifest, fetchPriceTable } from "../api.js";
 import {
+	getHarnessAccountId,
 	getProjectWorkspaceId,
 	getSettings,
 	getToken,
@@ -166,6 +167,8 @@ export type StageDeps = {
 	now?: () => number;
 	getTokenImpl?: () => string | null;
 	getProjectWorkspaceIdImpl?: (directory: string) => string;
+	/** Resolve one local account folder of a harness to its opaque id. */
+	getHarnessAccountIdImpl?: (harness: string, accountKey: string) => string;
 	loadConfigImpl?: (opts: {
 		baseUrl: string;
 		token?: string;
@@ -223,6 +226,16 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 		if (held !== undefined) return held;
 		const id = resolveProjectWorkspaceId(directory);
 		workspaceIds.set(directory, id);
+		return id;
+	};
+	const resolveAccountId = deps.getHarnessAccountIdImpl ?? getHarnessAccountId;
+	const accountIds = new Map<string, string>();
+	const harnessAccountId = (harness: string) => (accountKey: string) => {
+		const cacheKey = `${harness}\0${accountKey}`;
+		const held = accountIds.get(cacheKey);
+		if (held !== undefined) return held;
+		const id = resolveAccountId(harness, accountKey);
+		accountIds.set(cacheKey, id);
 		return id;
 	};
 	const fetchManifest = deps.fetchManifestImpl ?? fetchDayManifest;
@@ -538,6 +551,7 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 				aggregate,
 				publishCost: config.publishCost,
 				projectWorkspaceId,
+				accountId: harnessAccountId(adapter.name),
 				// Old readings can hold a bare folder ID without root provenance.
 				// A complete scan can replace it, while a partial union cannot tell
 				// whether the new root-scoped ID denotes that same workspace.

@@ -12,6 +12,13 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { finalize } from "../shared/aggregate.js";
 import { codexAdapter } from "./adapter.js";
 
@@ -155,5 +162,23 @@ describe("Codex account discovery", () => {
 		);
 		rollout(join(home, ".codex"), A, [100]);
 		expect((await scanned()).mcp).toEqual(["alpha", "beta"]);
+	});
+
+	test("splits usage by home, and the split sums to the merged day", async () => {
+		const C = "0198c5b0-aaaa-7bbb-8ccc-00000000000c";
+		rollout(join(home, ".codex"), A, [100]);
+		rollout(join(home, ".codex-work"), B, [200, 7]);
+		// Copied when the work home was set up, then kept appending there.
+		rollout(join(home, ".codex"), C, [10]);
+		rollout(join(home, ".codex-work"), C, [10, 5]);
+		const result = await codexAdapter.scan({ sinceMs });
+		const days = accountDays("codex", result.aggregate);
+		expectAccountsSumToHarness(days);
+		const personal = testAccountId(join(home, ".codex", "sessions"));
+		const work = testAccountId(join(home, ".codex-work", "sessions"));
+		// The copy counts once, under the home of its longest copy.
+		expect(sessionsByAccount(days)).toEqual({ [personal]: 1, [work]: 2 });
+		expect(tokensByAccount(days)).toEqual({ [personal]: 100, [work]: 222 });
+		expect(finalize(result.aggregate).totalTokens).toBe(322);
 	});
 });
