@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.0](https://github.com/alp82/aistack/compare/cli-v0.22.1...cli-v0.23.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** record usage per harness account ([1a89578](https://github.com/alp82/aistack/commit/1a89578578453b64eedaa72f1aa7db0b5ae17107))
+
+
+### Bug Fixes
+
+* **cli:** key each Claude account split by its account folder ([d0a0def](https://github.com/alp82/aistack/commit/d0a0def9d84cea3611473fcb0de76fd76c95ed9d))
+* **cli:** say when Cursor account usage cannot be read ([9f7ea7f](https://github.com/alp82/aistack/commit/9f7ea7fb2bb70e4ac3a322933ddfd7c3643efcac))
+
 ## [0.22.1](https://github.com/alp82/aistack/compare/cli-v0.22.0...cli-v0.22.1) (2026-11-29)
 
 
