@@ -1,7 +1,8 @@
 import type { HarnessAdapter } from "../types.js";
 import { cachedEvents, cacheFile, loadCache } from "./cache.js";
 import { messageTimes } from "./evidence.js";
-import { dataPath, readLocal, storeRoot } from "./local.js";
+import { readLocal, storeRoot } from "./local.js";
+import { discoverCursorRoots } from "./roots.js";
 import { scan } from "./scan.js";
 import { CURSOR_BUILTIN_TOOLS } from "./workflow.js";
 
@@ -11,7 +12,12 @@ export const cursorAdapter: HarnessAdapter = {
 	name: CURSOR_HARNESS_NAME,
 	builtinTools: CURSOR_BUILTIN_TOOLS,
 	async detect(options) {
-		const roots = options.roots ?? [dataPath()];
+		const discovered = options.roots
+			? { homes: options.roots, complete: true }
+			: await discoverCursorRoots();
+		// A folder discovery could not inspect must reach scanComplete.
+		if (!discovered.complete) return true;
+		const roots = discovered.homes;
 		for (const root of roots) {
 			const held = await loadCache(cacheFile(root, storeRoot()));
 			if (

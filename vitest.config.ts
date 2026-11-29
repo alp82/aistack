@@ -36,6 +36,8 @@ export default defineConfig({
           name: 'packages',
           include: ['packages/**/*.test.ts'],
           environment: 'node',
+          // The CLI must not read a Cursor instance running on this machine.
+          env: { AISTACK_CURSOR_PROC_DIR: '' },
         },
       },
       {

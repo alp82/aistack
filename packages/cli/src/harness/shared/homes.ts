@@ -105,6 +105,40 @@ export async function discoverHomes(options: {
 const rememberedFile = () =>
 	path.join(homedir(), ".config", "aistack", "harness-homes.json");
 
+/** The folders remembered for `harness`, as stored. */
+export async function rememberedHomes(harness: string): Promise<string[]> {
+	return readRemembered(harness);
+}
+
+/** Remembers `dir` (already resolved) for `harness`. False when it was already there. */
+export async function rememberHome(
+	harness: string,
+	dir: string,
+): Promise<boolean> {
+	const list = await readRemembered(harness);
+	if (list.includes(dir)) return false;
+	if (!(await writeRemembered(harness, [...list, dir])))
+		throw new Error("Could not save the folder list");
+	return true;
+}
+
+/** Forgets `dir` for `harness`. False when it was not remembered. */
+export async function forgetHome(
+	harness: string,
+	dir: string,
+): Promise<boolean> {
+	const list = await readRemembered(harness);
+	if (!list.includes(dir)) return false;
+	if (
+		!(await writeRemembered(
+			harness,
+			list.filter((entry) => entry !== dir),
+		))
+	)
+		throw new Error("Could not save the folder list");
+	return true;
+}
+
 async function readRemembered(harness: string): Promise<string[]> {
 	try {
 		const parsed = JSON.parse(await readFile(rememberedFile(), "utf8"));
@@ -118,7 +152,10 @@ async function readRemembered(harness: string): Promise<string[]> {
 	}
 }
 
-async function writeRemembered(harness: string, dirs: string[]): Promise<void> {
+async function writeRemembered(
+	harness: string,
+	dirs: string[],
+): Promise<boolean> {
 	const file = rememberedFile();
 	try {
 		let all: Record<string, unknown> = {};
@@ -132,12 +169,14 @@ async function writeRemembered(harness: string, dirs: string[]): Promise<void> {
 		all[harness] = dirs;
 		await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
 		await writeFile(file, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
+		return true;
 	} catch (error) {
 		traceError("remembered harness homes", error, "warn");
+		return false;
 	}
 }
 
-function expandHome(dir: string): string {
+export function expandHome(dir: string): string {
 	const trimmed = dir.trim();
 	return path.resolve(
 		trimmed.startsWith("~/") ? path.join(homedir(), trimmed.slice(2)) : trimmed,

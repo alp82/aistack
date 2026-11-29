@@ -44,7 +44,26 @@ The other harnesses keep one account per data folder, and sync reads every folde
 
 The environment variables add a folder and never hide the default one. Auto-sync runs inside one harness session, where the variable may point at a single account, and it still reads the other accounts. A folder outside these names, such as `CODEX_HOME=~/work/codex`, is remembered in `~/.config/aistack/harness-homes.json` the first time a sync runs with the variable set. Later syncs from any shell read it too. The file stays on this machine.
 
-Cursor reads its default user data folder, or `CURSOR_DATA_PATH` when it is set. A second Cursor instance started with `--user-data-dir` is not read.
+#### Multiple Cursor accounts
+
+Cursor has no account switcher. A second account runs as a second instance started with `cursor --user-data-dir <folder>`, and that folder can be anywhere. Sync reads every Cursor data folder it knows about:
+
+* The default folder: `~/.config/Cursor` on Linux, `~/Library/Application Support/Cursor` on macOS, and `%APPDATA%\Cursor` on Windows.
+* `CURSOR_DATA_PATH`, set to a `--user-data-dir` folder or to its `User/workspaceStorage` folder.
+* Every folder you add with `aistack cursor-folders add`.
+* On Linux, the folder of every Cursor instance that is running while sync runs. Sync reads it from the process list and only accepts a folder whose database holds Cursor chat data.
+
+To add, list, or remove a folder, pass the same folder you start Cursor with:
+
+```sh
+npx @use-aistack/cli@latest cursor-folders add ~/cursor-work
+npx @use-aistack/cli@latest cursor-folders list
+npx @use-aistack/cli@latest cursor-folders remove ~/cursor-work
+```
+
+The list is stored in `~/.config/aistack/harness-homes.json`. A folder found through `CURSOR_DATA_PATH` or a running instance is saved there too, so auto-sync keeps reading it after that shell or instance closes. A folder that keeps coming back after you remove it is still set in `CURSOR_DATA_PATH` or still running. To turn off process detection, set `AISTACK_CURSOR_PROC_DIR` to an empty value.
+
+Each folder keeps its own account lookup and cache. A chat that appears in two folders, for example after you copied a folder, counts once, from the copy with the most messages. A folder that can't be read marks the Cursor reading as partial, so previously published evidence is retained. Folder paths stay on this machine.
 
 #### A sync that looks stuck
 
@@ -90,6 +109,14 @@ Link this machine to your AI Stack account via browser. Optional - `sync` runs t
 ```sh
 npx @use-aistack/cli@latest login
 npx @use-aistack/cli@latest login --label "build server" # preset and lock the label
+```
+
+### `npx @use-aistack/cli@latest cursor-folders`
+
+List, add, or remove the extra Cursor data folders that `sync` reads, one per `cursor --user-data-dir` instance. Without an action, it lists them. For details, see [Multiple Cursor accounts](#multiple-cursor-accounts).
+
+```sh
+npx @use-aistack/cli@latest cursor-folders add ~/cursor-work
 ```
 
 ### `npx @use-aistack/cli@latest connect claude`

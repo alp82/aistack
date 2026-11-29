@@ -18,6 +18,7 @@ import {
 	noteSessionStart,
 	utcDateOf,
 } from "../shared/aggregate.js";
+import { emptyScanStats, type ScanStats } from "../shared/window.js";
 import type { HarnessScan, HarnessScanOptions } from "../types.js";
 import { type Account, existingAccount } from "./account.js";
 import {
@@ -28,17 +29,26 @@ import {
 	refreshAccount,
 	saveCache,
 } from "./cache.js";
-import { localContributions, messageTimes, reconcile } from "./evidence.js";
-import { dataPath, type LocalRead, readLocal, storeRoot } from "./local.js";
+import {
+	type Contribution,
+	localContributions,
+	messageTimes,
+	reconcile,
+} from "./evidence.js";
+import { type LocalRead, readLocal, storeRoot } from "./local.js";
+import { discoverCursorRoots } from "./roots.js";
 import { projectHistory } from "./workflow.js";
 
 export type ScanOptions = HarnessScanOptions & {
 	root?: string;
-	cachePath?: string;
+	/** Read these folders instead of discovering them. */
+	roots?: string[];
+	/** One cache file, or one per folder. Defaults to `cacheFile(root, storeRoot())`. */
+	cachePath?: string | ((root: string) => string);
 	now?: number;
 	readLocalImpl?: (
 		root: string,
-		onProgress?: (files: number) => void,
+		onProgress?: (files: number, total?: number) => void,
 	) => Promise<LocalRead>;
 	accountImpl?: (root: string) => Promise<Account | null>;
 	fetchImpl?: typeof fetch;
@@ -46,14 +56,33 @@ export type ScanOptions = HarnessScanOptions & {
 // Keep successful account reads and a failure cooldown across this process's
 // recent/history passes, including when partial local reads cannot be saved.
 const accountRefreshes = new Map<string, AccountRefreshState>();
-export async function scan(options: ScanOptions): Promise<HarnessScan> {
-	const root = options.root ?? dataPath();
-	const now = options.now ?? Date.now();
-	const file = options.cachePath ?? cacheFile(root, storeRoot());
-	const local = await (options.readLocalImpl ?? readLocal)(
-		root,
-		options.onProgress,
-	);
+
+/** What one Cursor data folder contributes, before folders are merged. */
+type FolderRead = {
+	local: LocalRead;
+	api: Contribution[];
+	/** Local contributions of every session, before native-id dedupe. */
+	contributions: Contribution[];
+	previous: Contribution[];
+	complete: boolean;
+};
+
+/**
+ * One folder's read, account refresh and cache, exactly as a single-folder
+ * scan did it. Every folder keeps its own cache file and account: a second
+ * `--user-data-dir` instance is usually a second Cursor login.
+ */
+async function readFolder(
+	root: string,
+	options: ScanOptions,
+	now: number,
+	onProgress?: (files: number, total?: number) => void,
+): Promise<FolderRead> {
+	const file =
+		typeof options.cachePath === "function"
+			? options.cachePath(root)
+			: (options.cachePath ?? cacheFile(root, storeRoot()));
+	const local = await (options.readLocalImpl ?? readLocal)(root, onProgress);
 	const loaded = await loadCache(file);
 	let complete = local.complete && loaded.complete;
 	const ids = new Set(local.sessions.map((s) => s.session.id));
@@ -89,16 +118,11 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		state: refreshState,
 	});
 	const api = cachedEvents(cache, ids);
-	const native = new Set<string>();
-	const contributions = local.sessions
-		.flatMap((s) => localContributions(s, api))
-		.filter((row) => {
-			if (!row.nativeId) return true;
-			if (native.has(row.nativeId)) return false;
-			native.add(row.nativeId);
-			return true;
-		});
-	const dated = new Set(contributions.map((row) => row.session));
+	const contributions = local.sessions.flatMap((s) =>
+		localContributions(s, api),
+	);
+	const deduped = dedupeNative(contributions);
+	const dated = new Set(deduped.map((row) => row.session));
 	if (
 		loaded.value.local.some(
 			(row) => row.tsMs >= options.sinceMs && !dated.has(row.session),
@@ -110,17 +134,8 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		);
 		complete = false;
 	}
-	const previousDates = new Map<string, Set<string>>();
-	for (const row of [
-		...loaded.value.local,
-		...cachedEvents(loaded.value, ids),
-	]) {
-		const dates = previousDates.get(row.session) ?? new Set();
-		dates.add(utcDateOf(row.tsMs));
-		previousDates.set(row.session, dates);
-	}
 	if (complete) {
-		cache.local = contributions;
+		cache.local = deduped;
 		cache.sessions = [...ids].sort();
 		try {
 			await saveCache(file, cache);
@@ -129,6 +144,117 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 			complete = false;
 		}
 	}
+	return {
+		local,
+		api,
+		contributions,
+		previous: [...loaded.value.local, ...cachedEvents(loaded.value, ids)],
+		complete,
+	};
+}
+
+/** A copied native response counts once, from its first contribution. */
+function dedupeNative(rows: Contribution[]): Contribution[] {
+	const native = new Set<string>();
+	return rows.filter((row) => {
+		if (!row.nativeId) return true;
+		if (native.has(row.nativeId)) return false;
+		native.add(row.nativeId);
+		return true;
+	});
+}
+
+function addStats(into: ScanStats, from: ScanStats): void {
+	into.filesFound += from.filesFound;
+	into.filesRead += from.filesRead;
+	into.filesSkippedByMtime += from.filesSkippedByMtime;
+	into.filesSkippedAsDuplicate += from.filesSkippedAsDuplicate;
+	into.filesUnreadable += from.filesUnreadable;
+	into.filesForeign += from.filesForeign;
+	into.filesZstdUnsupported += from.filesZstdUnsupported;
+	into.unreadableFiles.push(...from.unreadableFiles);
+	for (const [name, count] of from.foreignOriginators)
+		into.foreignOriginators.set(
+			name,
+			(into.foreignOriginators.get(name) ?? 0) + count,
+		);
+	if (from.sourceDiscoveryComplete === false)
+		into.sourceDiscoveryComplete = false;
+}
+
+/**
+ * One Cursor reading across every data folder (see `discoverCursorRoots`).
+ * A composer that appears in two folders (a copied `--user-data-dir`) counts
+ * once, from the copy with the most messages, and only that folder's account
+ * usage enriches it. A folder that cannot be read, or a discovery error,
+ * marks the reading partial.
+ */
+export async function scan(options: ScanOptions): Promise<HarnessScan> {
+	const now = options.now ?? Date.now();
+	let discoveryComplete = true;
+	let roots = options.roots ?? (options.root ? [options.root] : undefined);
+	if (!roots) {
+		const discovered = await discoverCursorRoots();
+		roots = discovered.homes;
+		discoveryComplete = discovered.complete;
+	}
+	const folders: FolderRead[] = [];
+	let filesBefore = 0;
+	for (const root of roots) {
+		const offset = filesBefore;
+		const folder = await readFolder(
+			root,
+			options,
+			now,
+			options.onProgress &&
+				((files, total) =>
+					options.onProgress?.(
+						offset + files,
+						total === undefined ? undefined : offset + total,
+					)),
+		);
+		filesBefore += folder.local.stats.filesRead;
+		folders.push(folder);
+	}
+	const complete = discoveryComplete && folders.every((f) => f.complete);
+	// Each composer belongs to the folder holding its fullest copy.
+	const owner = new Map<string, { folder: number; messages: number }>();
+	for (const [index, folder] of folders.entries())
+		for (const { session } of folder.local.sessions) {
+			const held = owner.get(session.id);
+			if (!held || session.messages.length > held.messages)
+				owner.set(session.id, {
+					folder: index,
+					messages: session.messages.length,
+				});
+		}
+	const owns = (index: number) => (row: { session: string }) =>
+		owner.get(row.session)?.folder === index;
+	const local: LocalRead = {
+		sessions: folders.flatMap((f, index) =>
+			f.local.sessions.filter(
+				({ session }) => owner.get(session.id)?.folder === index,
+			),
+		),
+		complete: folders.every((f) => f.local.complete),
+		stats: emptyScanStats(),
+	};
+	for (const folder of folders) addStats(local.stats, folder.local.stats);
+	if (!discoveryComplete) local.stats.sourceDiscoveryComplete = false;
+	const api = folders.flatMap((f, index) => f.api.filter(owns(index)));
+	const contributions = dedupeNative(
+		folders.flatMap((f, index) => f.contributions.filter(owns(index))),
+	);
+	const previousDates = new Map<string, Set<string>>();
+	for (const row of folders.flatMap((f) => f.previous)) {
+		const dates = previousDates.get(row.session) ?? new Set();
+		dates.add(utcDateOf(row.tsMs));
+		previousDates.set(row.session, dates);
+	}
+	if (folders.length > 1)
+		trace(
+			`cursor · ${folders.length} data folders · ${local.sessions.length} sessions`,
+		);
 	const aggregate = createAggregate();
 	const workflowLocal = createWorkflowLocalSources();
 	const workflow = createHarnessWorkflowReducer("cursor", workflowLocal);

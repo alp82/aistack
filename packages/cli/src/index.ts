@@ -3,6 +3,7 @@ import { BASE_URL } from "./api.js";
 import { collectCommand } from "./commands/collect.js";
 import { connectCommand } from "./commands/connect.js";
 import { createCommand } from "./commands/create.js";
+import { cursorFoldersCommand } from "./commands/cursorFolders.js";
 import { loginCommand } from "./commands/login.js";
 import { syncCommand } from "./commands/sync.js";
 import { supportsNodeVersion, unsupportedNodeMessage } from "./node-version.js";
@@ -69,6 +70,15 @@ program
 	.description("Install the in-session sync surface (MCP server + Skill)")
 	.argument("<harness>", 'the harness to connect ("claude")')
 	.action(connectCommand);
+
+program
+	.command("cursor-folders")
+	.description(
+		"List, add or remove extra Cursor data folders (cursor --user-data-dir) that sync reads",
+	)
+	.argument("[action]", "list, add or remove", "list")
+	.argument("[dir]", "the folder you start Cursor with")
+	.action((action, dir) => cursorFoldersCommand(action, dir));
 
 if (!supportsNodeVersion(process.versions.node)) {
 	process.stderr.write(`${unsupportedNodeMessage(process.versions.node)}\n`);
