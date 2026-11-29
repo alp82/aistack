@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.2](https://github.com/alp82/aistack/compare/cli-v0.23.1...cli-v0.23.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **cli:** read Cursor's encrypted sign-in from the macOS Keychain ([65ee1c2](https://github.com/alp82/aistack/commit/65ee1c23dee4a46d01713110d42c74463517b3ef))
+
 ## [0.23.1](https://github.com/alp82/aistack/compare/cli-v0.23.0...cli-v0.23.1) (2026-11-29)
 
 
