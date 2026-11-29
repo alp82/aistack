@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.21.0](https://github.com/alp82/aistack/compare/cli-v0.20.6...cli-v0.21.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** install auto-sync hooks in every account folder ([28a442d](https://github.com/alp82/aistack/commit/28a442d0b078d33fcaaffcd2fcff56853b0de0b9))
+* **cli:** read every Cursor data folder ([97a3f09](https://github.com/alp82/aistack/commit/97a3f09c417876f6b8e4e90d9bbbc4a30e6799a7))
+
 ## [0.20.6](https://github.com/alp82/aistack/compare/cli-v0.20.5...cli-v0.20.6) (2026-11-28)
 
 
