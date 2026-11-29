@@ -104,6 +104,11 @@ function deps(
 		adaptersImpl: async () => [FAKE_CLAUDE_ADAPTER],
 		fetchManifestImpl: async () => null,
 		fetchPricesImpl: async () => null,
+		// Never the real ~/.config ledger: a missing file is an empty ledger.
+		sessionLedgerFile: join(
+			tmpdir(),
+			`aistack-stage-ledger-${Math.random()}.json`,
+		),
 		...over,
 	};
 }
@@ -861,7 +866,7 @@ describe("stageSync", () => {
 	});
 });
 
-test("Cursor corrections rebuild a former date and partial reads publish observed usage", async () => {
+test("Cursor corrections clear a former date and partial reads publish observed usage", async () => {
 	let complete = true;
 	const adapter: HarnessAdapter = {
 		...FAKE_CLAUDE_ADAPTER,
@@ -876,22 +881,39 @@ test("Cursor corrections rebuild a former date and partial reads publish observe
 			};
 		},
 	};
+	const ledgerFile = join(
+		await mkdtemp(join(tmpdir(), "cursor-ledger-")),
+		"ledger.json",
+	);
 	const input = deps({
 		baseUrl: "https://cursor-date-test.invalid",
 		adaptersImpl: async () => [adapter],
+		sessionLedgerFile: ledgerFile,
 		config: {
 			config: { ...FETCHED, publishWorkflow: false },
 			source: "fetched",
 		},
 	});
+	// A first sync knows no former dates, so it clears nothing.
+	const first = await stageSync(input);
+	expect(first.body.measuredDays?.days.map((day) => day.date)).toEqual([
+		"2026-07-20",
+	]);
+	first.acknowledgePublish?.();
+
+	// The session is still on disk and no longer lands on 07-19: Cursor is
+	// cleared there, and the day goes on the wire to say so.
 	const staged = await stageSync(input);
-	expect(staged.body.measuredDays?.days.map((day) => day.date)).toContain(
-		"2026-07-19",
+	const former = staged.body.measuredDays?.days.find(
+		(day) => day.date === "2026-07-19",
 	);
+	expect(former?.usage).toBeUndefined();
+	expect(former?.clearedHarnesses).toEqual(["cursor"]);
 	expect(
-		staged.body.measuredDays?.days.find((day) => day.date === "2026-07-19")
-			?.usage,
+		staged.body.measuredDays?.days.find((day) => day.date === "2026-07-20")
+			?.clearedHarnesses,
 	).toBeUndefined();
+
 	complete = false;
 	const incomplete = await stageSync(input);
 	expect(incomplete.body.measuredDays?.days.map((day) => day.date)).toEqual([
@@ -910,4 +932,42 @@ test("Cursor corrections rebuild a former date and partial reads publish observe
 	expect(incomplete.summary).toContain(
 		"Previously recorded evidence is retained; missing usage is not estimated.",
 	);
+});
+
+test("a Cursor session gone from disk marks only its dates partial, not the whole harness", async () => {
+	let sessions = new Map([
+		["kept", new Set(["2026-07-20"])],
+		["gone", new Set(["2026-07-18", "2026-07-20"])],
+	]);
+	const adapter: HarnessAdapter = {
+		...FAKE_CLAUDE_ADAPTER,
+		name: "cursor",
+		async scan(options) {
+			return {
+				...(await FAKE_CLAUDE_ADAPTER.scan(options)),
+				sessionDates: sessions,
+			};
+		},
+	};
+	const input = deps({
+		adaptersImpl: async () => [adapter],
+		sessionLedgerFile: join(
+			await mkdtemp(join(tmpdir(), "cursor-gone-")),
+			"l.json",
+		),
+		config: {
+			config: { ...FETCHED, publishWorkflow: false },
+			source: "fetched",
+		},
+	});
+	(await stageSync(input)).acknowledgePublish?.();
+	sessions = new Map([["kept", new Set(["2026-07-20"])]]);
+	const staged = await stageSync(input);
+	expect(staged.body.measuredDays?.partial).toBeUndefined();
+	expect(staged.body.measuredDays?.days).toEqual([
+		expect.objectContaining({
+			date: "2026-07-20",
+			partialHarnesses: ["cursor"],
+		}),
+	]);
 });

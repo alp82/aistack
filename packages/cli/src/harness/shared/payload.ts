@@ -18,6 +18,7 @@ import {
 	INLINE_PROJECT_WORKSPACE_LIMIT,
 	MEASURED_DAYS_V1,
 	type MeasuredDay,
+	type MeasuredWireDay,
 	PROJECT_WORKSPACE_ID_RE,
 	type WorkflowDay,
 } from "@aistack/workflow-rules";
@@ -677,7 +678,8 @@ export type PayloadMeasuredDays = {
 	aggregateVersion: typeof MEASURED_DAYS_V1;
 	/** Minutes EAST of UTC, as `PayloadWorkflow` carried it (#218). */
 	utcOffsetMinutes: number;
-	days: MeasuredDay[];
+	/** Each day may name harnesses whose local evidence for it was partly deleted or cleared. */
+	days: MeasuredWireDay[];
 };
 
 /**
@@ -689,13 +691,13 @@ export type PayloadMeasuredDays = {
  * `usd` and `pricingTable` from every model. A config the machine could not
  * fetch reads as both off.
  */
-export function applyDayConsent(
-	days: readonly MeasuredDay[],
+export function applyDayConsent<D extends MeasuredDay>(
+	days: readonly D[],
 	syncConfig: Pick<SyncConfig, "publishCost" | "publishWorkflow">,
-): MeasuredDay[] {
+): D[] {
 	return days.map((day) => {
 		const { workflow, usage, ...rest } = day;
-		const out: MeasuredDay = { ...rest };
+		const out = { ...rest } as D;
 		if (usage) {
 			out.usage = syncConfig.publishCost
 				? usage

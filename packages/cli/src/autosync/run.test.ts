@@ -174,6 +174,34 @@ describe("the server gate", () => {
 		expect(d.publishImpl).toHaveBeenCalledOnce();
 	});
 
+	test("a publish saves the session ledger, and a failed one does not", async () => {
+		const acknowledgePublish = vi.fn();
+		const accepted = deps({
+			loadConfigImpl: vi.fn(async () =>
+				serverConfig({ enabled: true, frequencyHours: 24 }),
+			),
+			stageImpl: vi.fn(async () => ({ ...stagedOk(), acknowledgePublish })),
+		});
+		await runAutoSync(accepted);
+		expect(acknowledgePublish).toHaveBeenCalledOnce();
+
+		const refusedAcknowledge = vi.fn();
+		const refused = deps({
+			loadConfigImpl: vi.fn(async () =>
+				serverConfig({ enabled: true, frequencyHours: 24 }),
+			),
+			stageImpl: vi.fn(async () => ({
+				...stagedOk(),
+				acknowledgePublish: refusedAcknowledge,
+			})),
+			publishImpl: vi.fn(async () => {
+				throw new Error("offline");
+			}),
+		});
+		await runAutoSync(refused);
+		expect(refusedAcknowledge).not.toHaveBeenCalled();
+	});
+
 	test("the stack cadence converges onto the machine after a migration", async () => {
 		const d = deps({
 			loadConfigImpl: vi.fn(async () =>

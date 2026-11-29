@@ -22,9 +22,9 @@ export const MAX_DAY_WINDOW = 400;
 
 export type DaySkipReason = "unchanged" | "expired";
 
-export type DaySelection = {
+export type DaySelection<D extends MeasuredDay = MeasuredDay> = {
 	/** Missing from the manifest, changed since, or today. */
-	send: MeasuredDay[];
+	send: D[];
 	/** Dates the server already holds with the same fingerprint. */
 	unchanged: number;
 	skipped: { date: string; reason: DaySkipReason }[];
@@ -53,11 +53,11 @@ export function retentionFloor(todayUtc: string, days: number): string {
  * - A date older than the retention is dropped: the server would expire it
  *   on arrival.
  */
-export function selectDaysToPublish(input: {
-	local: readonly MeasuredDay[];
+export function selectDaysToPublish<D extends MeasuredDay>(input: {
+	local: readonly D[];
 	manifest: DayManifest | null;
 	todayUtc: string;
-}): DaySelection {
+}): DaySelection<D> {
 	const { local, manifest, todayUtc } = input;
 	const retention = manifest?.retentionDays ?? MAX_DAY_WINDOW;
 	const floor = retentionFloor(todayUtc, retention);
@@ -68,7 +68,7 @@ export function selectDaysToPublish(input: {
 		for (const day of manifest.days) held.set(day.date, day.fingerprint);
 	}
 
-	const send: MeasuredDay[] = [];
+	const send: D[] = [];
 	const skipped: DaySelection["skipped"] = [];
 	for (const day of [...local].sort((a, b) => a.date.localeCompare(b.date))) {
 		if (day.date < floor) {

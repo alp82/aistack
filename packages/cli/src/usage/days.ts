@@ -16,6 +16,7 @@ import {
 } from "@aistack/pricing";
 import {
 	type MeasuredDay,
+	type MeasuredWireDay,
 	packProjectWorkspaceIds,
 	type UsageAccountDay,
 	type UsageDay,
@@ -43,7 +44,8 @@ export type BuildUsageDaysInput = {
 	publishCost: boolean;
 	/** Resolve one local project directory to its persistent opaque id. */
 	projectWorkspaceId: (directory: string) => string;
-	deferWorkspace?: (directory: string) => boolean;
+	/** Leave a workspace out of one date's ids, marking that date's evidence incomplete. */
+	deferWorkspace?: (directory: string, date: string) => boolean;
 	/**
 	 * Resolve one local account folder to its persistent opaque id. Without it,
 	 * or when the scan saw a single account, the days carry no `accounts`.
@@ -172,7 +174,9 @@ export function buildUsageDays(
 
 		const directories = [...(acc?.projectDirs ?? [])];
 		const included = input.deferWorkspace
-			? directories.filter((directory) => !input.deferWorkspace?.(directory))
+			? directories.filter(
+					(directory) => !input.deferWorkspace?.(directory, date),
+				)
 			: directories;
 		out.set(date, {
 			harness,
@@ -339,6 +343,65 @@ export function buildMeasuredDays(input: {
 			...(workflow ? { workflow } : {}),
 		};
 	});
+}
+
+/** What the session ledger says about one harness's dates (see ../sync/sessionLedger.ts). */
+export type LedgerDates = {
+	partialDates: ReadonlySet<string>;
+	clearDates: ReadonlySet<string>;
+};
+
+/**
+ * Put the session ledger's findings on the days that go on the wire.
+ *
+ * - A harness the day carries whose published sessions for that date are gone
+ *   from disk is named in `partialHarnesses`: the server keeps what it holds
+ *   and only adds. A harness whose whole scan was partial is already named on
+ *   the wire, so it is left out here.
+ * - A clearable harness the day does NOT carry, on a date only sessions still
+ *   on disk were published for, is named in `clearedHarnesses`.
+ *
+ * A day kept only to clear a harness and left with nothing to clear is
+ * dropped: a day that names nothing changes nothing on the server.
+ */
+export function markDeletedEvidence(
+	days: readonly MeasuredDay[],
+	input: {
+		ledgers: ReadonlyMap<string, LedgerDates>;
+		clearable: ReadonlyMap<string, LedgerDates>;
+		partialHarnesses: ReadonlySet<string>;
+	},
+): MeasuredWireDay[] {
+	const out: MeasuredWireDay[] = [];
+	for (const day of days) {
+		const carried = new Set([
+			...(day.usage?.harnesses ?? []).map((h) => h.harness),
+			...(day.workflow?.harnesses ?? []).map((h) => h.harness),
+		]);
+		const partial = [...input.ledgers]
+			.filter(
+				([harness, ledger]) =>
+					carried.has(harness) &&
+					!input.partialHarnesses.has(harness) &&
+					ledger.partialDates.has(day.date),
+			)
+			.map(([harness]) => harness)
+			.sort();
+		const cleared = [...input.clearable]
+			.filter(
+				([harness, ledger]) =>
+					!carried.has(harness) && ledger.clearDates.has(day.date),
+			)
+			.map(([harness]) => harness)
+			.sort();
+		if (!day.usage && !day.workflow && cleared.length === 0) continue;
+		out.push({
+			...day,
+			...(partial.length ? { partialHarnesses: partial } : {}),
+			...(cleared.length ? { clearedHarnesses: cleared } : {}),
+		});
+	}
+	return out;
 }
 
 /** `input + output + cacheWrite + cacheRead` over a `TokenCounts`, for tests. */

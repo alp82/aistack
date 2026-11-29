@@ -25,7 +25,7 @@ import {
 import {
 	checkDenseMeasuredDaySize,
 	MEASURED_DAYS_V1,
-	type MeasuredDay,
+	type MeasuredWireDay,
 	type UsageHarnessDay,
 } from "@aistack/workflow-rules";
 import { fetchDayManifest, fetchPriceTable } from "../api.js";
@@ -65,6 +65,7 @@ import { trace, traceTimer } from "../trace.js";
 import {
 	buildMeasuredDays,
 	buildUsageDays,
+	markDeletedEvidence,
 	mergeUsageDays,
 } from "../usage/days.js";
 import {
@@ -85,9 +86,12 @@ import {
 import {
 	grokCacheScope,
 	loadGrokDateHints,
-	mapToHints,
 	saveGrokDateHints,
 } from "./grokDateCache.js";
+import {
+	readSessionLedger,
+	type SessionLedgerReading,
+} from "./sessionLedger.js";
 import {
 	buildGateBrief,
 	buildGateDialog,
@@ -123,7 +127,7 @@ export type StagedSend = {
 	days?: DaySelection;
 	/** Which price table priced this stage (#336). Absent only in fixtures. */
 	prices?: PriceTableUsed;
-	/** Commit local Grok date hints only after the server accepted these bytes. */
+	/** Save the session ledgers only after the server accepted these bytes. */
 	acknowledgePublish?: () => void;
 };
 
@@ -179,6 +183,8 @@ export type StageDeps = {
 		| Promise<readonly HarnessAdapter[]>;
 	/** Override the Git reader the workflow extraction shells out to. Tests only. */
 	gitRunnerImpl?: GitWorkflowRunner;
+	/** Where the session ledger lives. Tests only; defaults to the config folder. */
+	sessionLedgerFile?: string;
 	/**
 	 * Override the manifest fetch (#307). `null` means the server has none.
 	 * A throw is caught and reads the same: the whole window goes.
@@ -508,11 +514,26 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 		`historical harnesses (${retentionDays} days): ${historical.map((a) => a.name).join(", ") || "none"}`,
 	);
 	let dayScansComplete = true;
+	// Run once the server accepts these bytes: each saves its session ledger.
+	const acknowledgements: Array<() => void> = [];
 	// The harnesses whose history scan was incomplete. The server lets every
 	// other harness replace its stored reading, so an unreadable Cursor source
 	// no longer freezes complete Claude Code and Codex readings.
 	const partialHarnesses = new Set<string>();
-	const sessionDatesByHarness = new Map<string, Map<string, Set<string>>>();
+	// Per harness, what the session ledger says about each date: which ones
+	// lost published sessions to a delete, and which may be cleared.
+	const ledgers = new Map<string, SessionLedgerReading>();
+	const ledgerFloor = utcDate(daysSinceMs);
+	const ledgerScope = (harness: string) =>
+		token && config.stack
+			? grokCacheScope(
+					harness === "grok-build"
+						? deps.baseUrl
+						: `${deps.baseUrl}\0${harness}`,
+					config.stack.slug,
+					token,
+				)
+			: null;
 	for (const { adapter, recent } of readings) {
 		if (!recent) continue;
 		const { aggregate, stats } = recent;
@@ -542,8 +563,21 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 			dayScansComplete = false;
 			partialHarnesses.add(adapter.name);
 		}
-		if (adapter.name === "grok-build" || adapter.name === "cursor")
-			sessionDatesByHarness.set(adapter.name, sessionDates ?? new Map());
+		const scope = ledgerScope(adapter.name);
+		const ledger = scope
+			? readSessionLedger(
+					loadGrokDateHints(scope, deps.sessionLedgerFile),
+					sessionDates ?? aggregate.sessionDays,
+					ledgerFloor,
+				)
+			: undefined;
+		if (scope && ledger) {
+			ledgers.set(adapter.name, ledger);
+			acknowledgements.push(() =>
+				saveGrokDateHints(scope, ledger.next, deps.sessionLedgerFile),
+			);
+		}
+		const wholeHarnessPartial = partialHarnesses.has(adapter.name);
 		workflowScans.push({ aggregate: workflow, local: workflowLocal });
 		usageScans.push(
 			buildUsageDays({
@@ -554,9 +588,15 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 				accountId: harnessAccountId(adapter.name),
 				// Old readings can hold a bare folder ID without root provenance.
 				// A complete scan can replace it, while a partial union cannot tell
-				// whether the new root-scoped ID denotes that same workspace.
-				...(adapter.name === "claude-code" && partialHarnesses.has(adapter.name)
-					? { deferWorkspace: isClaudeWorkspaceFallback }
+				// whether the new root-scoped ID denotes that same workspace. A day
+				// whose sessions were partly deleted is such a union too.
+				...(adapter.name === "claude-code"
+					? {
+							deferWorkspace: (directory: string, date: string) =>
+								(wholeHarnessPartial ||
+									(ledger?.partialDates.has(date) ?? false)) &&
+								isClaudeWorkspaceFallback(directory),
+						}
 					: {}),
 			}),
 		);
@@ -602,44 +642,37 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 	// The day rows (#307): usage and workflow joined by date, consent applied
 	// BEFORE the fingerprint so the hash is over the bytes that go, then diffed
 	// against the manifest. Today always resends.
-	const correctionDates = new Set<string>();
-	let acknowledgePublish: (() => void) | undefined;
-	const acknowledgements: Array<() => void> = [];
-	for (const [harness, currentDates] of sessionDatesByHarness) {
-		if (!token || !config.stack) continue;
-		const scope = grokCacheScope(
-			harness === "grok-build" ? deps.baseUrl : `${deps.baseUrl}\0${harness}`,
-			config.stack.slug,
-			token,
-		);
-		const floor = utcDate(daysSinceMs);
-		const previous = loadGrokDateHints(scope);
-		const current = mapToHints(currentDates, floor);
-		for (const dates of Object.values(previous))
-			for (const date of dates) correctionDates.add(date);
-		for (const dates of Object.values(current))
-			for (const date of dates) correctionDates.add(date);
-		if (Object.keys(previous).some((id) => !(id in current))) {
-			dayScansComplete = false;
-			partialHarnesses.add(harness);
-		}
-		acknowledgements.push(() => saveGrokDateHints(scope, current));
-	}
-	if (acknowledgements.length && dayScansComplete)
-		acknowledgePublish = () => {
-			for (const acknowledge of acknowledgements) acknowledge();
-		};
-	const localDays: MeasuredDay[] = applyDayConsent(
-		buildMeasuredDays({
-			usage: mergeUsageDays(usageScans),
-			...(workflow ? { workflow: workflow.days } : {}),
-			from: utcDate(daysSinceMs),
-			to: utcDate(now),
-			// A partial scan cannot prove that a formerly dated session disappeared.
-			includeDates: dayScansComplete ? correctionDates : new Set(),
-		}),
-		config,
+	// A harness whose scan was incomplete cannot prove a session moved, so it
+	// never clears a date.
+	const clearable = new Map(
+		[...ledgers].filter(([harness]) => !partialHarnesses.has(harness)),
 	);
+	const clearDates = new Set(
+		[...clearable.values()].flatMap((ledger) => [...ledger.clearDates]),
+	);
+	const acknowledgePublish = acknowledgements.length
+		? () => {
+				for (const acknowledge of acknowledgements) acknowledge();
+			}
+		: undefined;
+	const localDays: MeasuredWireDay[] = markDeletedEvidence(
+		applyDayConsent(
+			buildMeasuredDays({
+				usage: mergeUsageDays(usageScans),
+				...(workflow ? { workflow: workflow.days } : {}),
+				from: utcDate(daysSinceMs),
+				to: utcDate(now),
+				includeDates: clearDates,
+			}),
+			config,
+		),
+		{ ledgers, clearable, partialHarnesses },
+	);
+	const deletedDays = localDays.filter((day) => day.partialHarnesses).length;
+	if (deletedDays)
+		trace(
+			`days · ${deletedDays} with deleted local sessions; the published reading is kept`,
+		);
 	const days = selectDaysToPublish({
 		local: localDays,
 		manifest,

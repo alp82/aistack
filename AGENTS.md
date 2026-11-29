@@ -228,10 +228,12 @@ The measured workflow atoms feed Stats (the Actual Usage section,
   older days remain readable beside days with context atoms. No new CLI extraction
   was required for the Stats redesign.
 * **Storage is per machine/day.** `measuredDays` holds usage and workflow halves per
-  (stack, machine, date), retained server-side (ADR-0010). Complete re-syncs replace
-  that day; partial readings retain prior evidence, but only
-  for the harnesses the CLI names in `partialHarnesses`; every other harness replaces
-  its stored reading. Window-free inventory lives on
+  (stack, machine, date), retained server-side (ADR-0010). A re-synced day merges per
+  harness: a harness the day names replaces its stored halves, a harness it does not
+  name keeps them (deleted local files never erase a published day), and harnesses
+  marked partial (the wire's `partialHarnesses`, or the day's own, set when the CLI's
+  session ledger sees published sessions gone from disk) only add evidence. Clearing a
+  harness from a day takes the day's `clearedHarnesses`. Window-free inventory lives on
   `measuredInventory`, latest per (stack, machine, harness) (ADR-0011).
 * **Web Stats has a fixed 30-day window and automatic scope** (#466, ADR-0009).
   `getStatsByStackSlug` combines session atoms across machines before deriving routing,

@@ -91,3 +91,43 @@ next sync's manifest includes those days, so it resumes with the missing or
 changed dates. Partial-reading retention applies independently to every day as
 before. A validation failure writes no days, including when the malformed input
 appears after the first batch boundary.
+
+## Deleted local history (2026-11-29)
+
+The CLI reads only what is still on disk. A machine that deletes transcripts (by
+hand, through a cleanup agent, or through Claude Code's own `cleanupPeriodDays`)
+re-sent smaller days, and a day kept on the wire only by its Git commits arrived with
+no usage at all. A complete re-sync replaced each such row, so a delete erased or
+shrank usage that was already published.
+
+The rule now tells "the files were deleted" apart from "the reading was corrected"
+without trusting any figure:
+
+- **A harness the incoming day does not name was not observed.** The backend keeps
+  both of its stored halves (usage with its workspace ids and account split, and its
+  workflow block). This holds for every client, so an older CLI's Git-only day no
+  longer wipes usage. A harness the day names and does not mark replaces both halves
+  as before, so a dedupe, pricing or workspace-id correction still lowers a day.
+- **The CLI keeps a session ledger** per (server, stack, token, harness): every
+  session it published and the UTC dates that session touched. It is the date-hint
+  file Cursor and Grok already used, extended to every harness and saved only after
+  the server accepts a publish (manual and automatic). A remembered session that is
+  gone from disk marks each of its dates in the day's `partialHarnesses`, and the
+  backend merges that harness the way it merges a partial scan. The session stays
+  in the ledger as a tombstone, so those dates stay protected until they leave the
+  400-day retention.
+- **Clearing is explicit.** A date remembered only for sessions still on disk, where
+  the day no longer carries the harness, is named in `clearedHarnesses`, and the
+  backend removes that harness from the day. This is how Cursor and Grok sessions
+  that moved to another date are corrected. Before this, an absent harness was the
+  signal; an older CLI's moved session now stays on its former date until a newer
+  CLI clears it.
+- **The manifest names the reading.** A merged row stores `readingFingerprint`, the
+  fingerprint of the day as the machine sent it, and the manifest returns it, so an
+  unchanged local day is not re-sent every sync because the store kept more.
+
+Both day markers are optional and outside the fingerprint, so unchanged days keep
+their fingerprints. The backend deploys before the CLI that sends them. A correction
+cannot lower a harness on a day that also lost sessions to a delete; that day keeps
+the larger stored reading. The window-free inventory (ADR-0011) is still the latest
+reading per source and shrinks after a delete: it carries no dates to merge by.

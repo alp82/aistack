@@ -160,6 +160,12 @@ export type Aggregate<Seen = unknown> = {
 	usageDays: Map<string, UsageDayAcc>;
 	/** Session id -> earliest in-window timestamp. A session belongs to the day it STARTED. */
 	sessionStarts: Map<string, number>;
+	/**
+	 * Session id -> every UTC date a record of it was read on. Local only, never
+	 * sent: the sync remembers which sessions it published for each date, so a
+	 * session that later vanishes from disk marks those dates as partly deleted.
+	 */
+	sessionDays: Map<string, Set<string>>;
 
 	// THE ACCOUNT SEAM. An adapter that reads several account folders sets
 	// `account` to the folder it is reading (a local path, never sent) before
@@ -303,6 +309,10 @@ export function noteSessionStart(
 	tsMs: number | null,
 ): void {
 	if (tsMs === null) return;
+	const date = utcDateOf(tsMs);
+	const days = agg.sessionDays.get(sessionId);
+	if (days) days.add(date);
+	else agg.sessionDays.set(sessionId, new Set([date]));
 	const held = agg.sessionStarts.get(sessionId);
 	if (held === undefined || tsMs < held) {
 		agg.sessionStarts.set(sessionId, tsMs);
@@ -364,6 +374,7 @@ export function createAggregate<Seen = unknown>(): Aggregate<Seen> {
 		seen: new Map(),
 		usageDays: new Map(),
 		sessionStarts: new Map(),
+		sessionDays: new Map(),
 		sessionAccounts: new Map(),
 	};
 }

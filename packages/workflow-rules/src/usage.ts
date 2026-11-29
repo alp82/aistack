@@ -146,6 +146,23 @@ export type MeasuredDay = {
 	workflow?: WorkflowDay;
 };
 
+/**
+ * A day as the sync wire carries it: the day plus what the machine knows about
+ * its own evidence for that date. Neither marker is part of the fingerprint.
+ *
+ * - `partialHarnesses`: sessions published for this date are gone from disk,
+ *   so these harnesses only add evidence here.
+ * - `clearedHarnesses`: every session published for this date is still on
+ *   disk and none lands here now, so the stored halves of these harnesses go.
+ *
+ * A harness the day names in neither half nor marker was not observed, and
+ * the server keeps what it holds for it.
+ */
+export type MeasuredWireDay = MeasuredDay & {
+	partialHarnesses?: string[];
+	clearedHarnesses?: string[];
+};
+
 /** Leave room under Convex's document limit for metadata and storage overhead. */
 export function checkDenseMeasuredDaySize(day: MeasuredDay): void {
 	if (

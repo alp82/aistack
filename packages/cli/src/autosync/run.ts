@@ -159,6 +159,10 @@ export async function runAutoSync(deps: AutoSyncDeps): Promise<void> {
 				failure = staged.blockedReason;
 			} else {
 				const res = await publish(staged.token as string, staged.bodyJson);
+				// The same acknowledgement a manual publish makes: the session
+				// ledger that protects published days is saved only once the
+				// server accepted the bytes.
+				staged.acknowledgePublish?.();
 				url = res.url;
 			}
 		}
