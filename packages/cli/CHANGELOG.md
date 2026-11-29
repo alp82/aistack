@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/alp82/aistack/compare/cli-v0.21.0...cli-v0.22.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** measure Antigravity usage ([d41cd03](https://github.com/alp82/aistack/commit/d41cd039d1ab6f844aeabfb83ea7e2311b97a01d))
+
 ## [0.21.0](https://github.com/alp82/aistack/compare/cli-v0.20.6...cli-v0.21.0) (2026-11-29)
 
 
