@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/alp82/aistack/compare/cli-v0.22.0...cli-v0.22.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **cli:** remember Claude Code folders and read CCS and cc-switch accounts ([3df2bc1](https://github.com/alp82/aistack/commit/3df2bc18ee667b4b0268d1c1e2a98fc59fbfd6a4))
+
 ## [0.22.0](https://github.com/alp82/aistack/compare/cli-v0.21.0...cli-v0.22.0) (2026-11-29)
 
 
