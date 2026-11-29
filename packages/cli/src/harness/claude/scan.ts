@@ -101,14 +101,18 @@ export async function scan(
 	const visited = new Set<string>();
 	const projectWorkspaces = new Map<string, string>();
 
-	const discovery = opts.roots
+	const discovery: {
+		roots: string[];
+		complete: boolean;
+		rootAccounts?: Map<string, string>;
+	} = opts.roots
 		? { roots: opts.roots, complete: true }
 		: await discoverClaudeRoots();
 	stats.sourceDiscoveryComplete = discovery.complete;
 	for (const root of discovery.roots) {
 		if (!(await exists(root))) continue;
-		// Each transcript root is one account folder (a profile's projects/).
-		agg.account = root;
+		// The account is the folder Claude Code ran in, not its projects/ root.
+		agg.account = discovery.rootAccounts?.get(root) ?? root;
 		for await (const file of walkJsonl(root)) {
 			stats.filesFound++;
 

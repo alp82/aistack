@@ -19,6 +19,14 @@ export type ClaudeDiscovery = {
 	 * without being a profile.
 	 */
 	profiles: string[];
+	/**
+	 * The account folder each transcript folder belongs to, for the per-account
+	 * split. A folder several accounts share (CCS instances linked to one
+	 * context group) belongs to the first of them in discovery order, so its
+	 * transcripts count once and the group is no account of its own. A context
+	 * group no instance links to keeps its own folder.
+	 */
+	rootAccounts: Map<string, string>;
 	/** False when a folder could not be listed for a reason other than absence. */
 	complete: boolean;
 };
@@ -130,17 +138,27 @@ export async function discoverClaudeRoots(): Promise<ClaudeDiscovery> {
 	}
 	const roots = new Set<string>();
 	const accounts = new Set<string>();
+	const rootAccounts = new Map<string, string>();
+	const groupRoots = new Map<string, string>();
 	for (const profile of profiles) {
 		try {
 			const projects = await realpath(path.join(profile, "projects"));
 			if (!(await stat(projects)).isDirectory()) continue;
 			roots.add(projects);
-			if (!groups.has(profile)) accounts.add(await realpath(profile));
+			if (groups.has(profile)) {
+				if (!groupRoots.has(projects)) groupRoots.set(projects, profile);
+				continue;
+			}
+			const account = await realpath(profile);
+			accounts.add(account);
+			if (!rootAccounts.has(projects)) rootAccounts.set(projects, account);
 		} catch (error) {
 			failed(error);
 		}
 	}
-	return { roots: [...roots], profiles: [...accounts], complete };
+	for (const [projects, group] of groupRoots)
+		if (!rootAccounts.has(projects)) rootAccounts.set(projects, group);
+	return { roots: [...roots], profiles: [...accounts], rootAccounts, complete };
 }
 
 export async function transcriptRoots(): Promise<string[]> {

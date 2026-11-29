@@ -11,6 +11,13 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	accountDays,
+	expectAccountsSumToHarness,
+	sessionsByAccount,
+	testAccountId,
+	tokensByAccount,
+} from "../../usage/accounts.testkit.js";
 import { claudeAdapter } from "./adapter.js";
 import { createAggregate, finalize } from "./analyzer.js";
 import { assistant } from "./fixtures.js";
@@ -285,5 +292,82 @@ describe("CCS and cc-switch accounts", () => {
 			70,
 		);
 		expect(total(await claudeAdapter.scan({ sinceMs }))).toBe(100);
+	});
+});
+
+describe("one opaque account per Claude folder", () => {
+	function session(config: string, sessionId: string, output: number) {
+		const dir = join(config, "projects", "project");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, `${sessionId}.jsonl`),
+			`${JSON.stringify(assistant({ sessionId, usage: { output_tokens: output } }))}\n`,
+		);
+	}
+
+	test("remembered, CCS and cc-switch folders each get their own id, and a shared context group is no account of its own", async () => {
+		const ccs = join(home, ".ccs");
+		const group = join(ccs, "shared", "context-groups", "default");
+		session(group, "shared-session", 100);
+		for (const instance of ["a", "b"]) {
+			mkdirSync(join(ccs, "instances", instance), { recursive: true });
+			symlinkSync(
+				join(group, "projects"),
+				join(ccs, "instances", instance, "projects"),
+				"dir",
+			);
+		}
+		session(join(ccs, "instances", "c"), "c-session", 30);
+		const ccSwitch = join(
+			home,
+			".cc-switch",
+			"claude-accounts",
+			"0123456789abcdef0123456789abcdef",
+			"config",
+		);
+		session(ccSwitch, "switch-session", 5);
+		const remembered = join(home, "work", "claude");
+		session(remembered, "work-session", 7);
+		session(join(home, ".claude"), "default-session", 1);
+
+		vi.stubEnv("CLAUDE_CONFIG_DIR", remembered);
+		const first = accountDays(
+			"claude-code",
+			(await claudeAdapter.scan({ sinceMs })).aggregate,
+		);
+		// A later shell without the variable reads the remembered folder under the same id.
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "");
+		const result = await claudeAdapter.scan({ sinceMs });
+		const days = accountDays("claude-code", result.aggregate);
+		expect(tokensByAccount(days)).toEqual(tokensByAccount(first));
+		expectAccountsSumToHarness(days);
+		const expected = {
+			// The shared group's transcripts count once, under the first instance linked to it.
+			[testAccountId(join(ccs, "instances", "a"))]: 100,
+			[testAccountId(join(ccs, "instances", "c"))]: 30,
+			[testAccountId(ccSwitch)]: 5,
+			[testAccountId(remembered)]: 7,
+			[testAccountId(join(home, ".claude"))]: 1,
+		};
+		expect(tokensByAccount(days)).toEqual(expected);
+		expect(Object.keys(sessionsByAccount(days)).sort()).toEqual(
+			Object.keys(expected).sort(),
+		);
+		expect(finalize(result.aggregate).totalTokens).toBe(143);
+	});
+
+	test("a context group no instance links to keeps its own id", async () => {
+		const group = join(home, ".ccs", "shared", "context-groups", "team");
+		session(group, "team-session", 40);
+		session(join(home, ".ccs", "instances", "work"), "work-session", 10);
+		const days = accountDays(
+			"claude-code",
+			(await claudeAdapter.scan({ sinceMs })).aggregate,
+		);
+		expectAccountsSumToHarness(days);
+		expect(tokensByAccount(days)).toEqual({
+			[testAccountId(group)]: 40,
+			[testAccountId(join(home, ".ccs", "instances", "work"))]: 10,
+		});
 	});
 });
