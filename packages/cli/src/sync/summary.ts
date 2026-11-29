@@ -360,6 +360,13 @@ const UNREADABLE_FILES_SHOWN = 5;
  */
 export function scanNoteLines(stats: ScanStats, label: string): string[] {
 	const out: string[] = [];
+	const missing = stats.accountUsageMissing;
+	if (missing) {
+		out.push(
+			`account   ${label} usage not read: ${missing.reason}`,
+			`          Tokens are estimated from message text.${missing.retained ? " Days already on aistack are kept." : ""}`,
+		);
+	}
 	const shown = stats.unreadableFiles.slice(0, UNREADABLE_FILES_SHOWN);
 	for (const f of shown) {
 		out.push(`          ${f.path} (${f.reason})`);
@@ -439,6 +446,8 @@ function payloadBlock(
 	// fixed.
 	if (payload.activity.totalTokens === 0) {
 		out.push(`usage     ${totals.slice(1).join(" · ")}`);
+		if (stats)
+			out.push(...scanNoteLines(stats, harnessLabel(payload.harness.name)));
 		return out;
 	}
 	out.push(

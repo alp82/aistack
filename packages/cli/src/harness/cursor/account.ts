@@ -5,43 +5,66 @@ import { type Contribution, count, timestamp } from "./evidence.js";
 import { globalDb } from "./local.js";
 
 export type Account = { scope: string; cookie: string };
+/**
+ * A sign-in exists but cannot be used. `encrypted`: Cursor's
+ * `cursor_auth_token_encryption_at_rest` gate stores the token as
+ * `cursor-safe-storage:v1:` plus OS keychain ciphertext. `unreadable`: the
+ * stored value is not a usable session token.
+ */
+export type AccountProblem = { problem: "encrypted" | "unreadable" };
+/** The stored token of an encrypted-at-rest sign-in starts with this. */
+const ENCRYPTED_PREFIX = "cursor-safe-storage:";
 export const digest = (value: string) =>
 	createHash("sha256").update(value).digest("hex");
 /** Only the credential already stored in SQLite is unattended on every platform.
- * Keychain APIs may display an OS prompt, so this path deliberately never calls them.
+ * Keychain APIs may display an OS prompt, so this path deliberately never calls
+ * them, and an encrypted token is reported rather than decrypted. Null means no
+ * stored sign-in.
  */
-export async function existingAccount(root: string): Promise<Account | null> {
+export async function existingAccount(
+	root: string,
+): Promise<Account | AccountProblem | null> {
+	let value: unknown;
 	let db: import("node:sqlite").DatabaseSync | undefined;
 	try {
 		const { DatabaseSync } = await import("node:sqlite");
 		db = new DatabaseSync(globalDb(root), { readOnly: true });
-		const row = db
+		value = db
 			.prepare("SELECT value FROM ItemTable WHERE key = ?")
-			.get("cursorAuth/accessToken");
-		if (typeof row?.value !== "string") return null;
-		const token = row.value.trim().replace(/^"|"$/g, "");
+			.get("cursorAuth/accessToken")?.value;
+	} catch (error) {
+		traceError("cursor account lookup", error, "warn");
+		return null;
+	} finally {
+		db?.close();
+	}
+	if (typeof value !== "string") return null;
+	const token = value.trim().replace(/^"|"$/g, "");
+	if (token.startsWith(ENCRYPTED_PREFIX)) {
+		trace("cursor account · sign-in is encrypted at rest", "warn");
+		return { problem: "encrypted" };
+	}
+	try {
 		const claims = asObj(
 			JSON.parse(
 				Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
 			),
 		);
 		const subject = asStr(claims?.sub);
+		const user = subject?.split("|").at(-1);
 		if (
 			!subject ||
+			!user ||
 			claims?.type === "api_key_token" ||
 			!/^[\w|:-]+$/.test(subject) ||
 			!/^[A-Za-z0-9_.-]+$/.test(token)
 		)
-			return null;
-		const user = subject.split("|").at(-1);
-		if (!user) return null;
+			return { problem: "unreadable" };
 		// Expired access still identifies the account, so it cannot fall back to a different account cache.
 		return { scope: digest(subject), cookie: `${user}%3A%3A${token}` };
 	} catch (error) {
-		traceError("cursor account lookup", error, "warn");
-		return null;
-	} finally {
-		db?.close();
+		traceError("cursor account token", error, "warn");
+		return { problem: "unreadable" };
 	}
 }
 

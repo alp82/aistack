@@ -18,9 +18,17 @@ import {
 	noteSessionStart,
 	utcDateOf,
 } from "../shared/aggregate.js";
-import { emptyScanStats, type ScanStats } from "../shared/window.js";
+import {
+	type AccountUsageMissing,
+	emptyScanStats,
+	type ScanStats,
+} from "../shared/window.js";
 import type { HarnessScan, HarnessScanOptions } from "../types.js";
-import { type Account, existingAccount } from "./account.js";
+import {
+	type Account,
+	type AccountProblem,
+	existingAccount,
+} from "./account.js";
 import {
 	type AccountRefreshState,
 	cachedEvents,
@@ -50,7 +58,7 @@ export type ScanOptions = HarnessScanOptions & {
 		root: string,
 		onProgress?: (files: number, total?: number) => void,
 	) => Promise<LocalRead>;
-	accountImpl?: (root: string) => Promise<Account | null>;
+	accountImpl?: (root: string) => Promise<Account | AccountProblem | null>;
 	fetchImpl?: typeof fetch;
 };
 // Keep successful account reads and a failure cooldown across this process's
@@ -65,6 +73,13 @@ type FolderRead = {
 	contributions: Contribution[];
 	previous: Contribution[];
 	complete: boolean;
+	/** Why this folder's account usage was not read; absent when it was. */
+	accountMissing?: AccountUsageMissing;
+};
+
+const ACCOUNT_PROBLEMS: Record<AccountProblem["problem"], string> = {
+	encrypted: "Cursor keeps its sign-in encrypted in the system keychain",
+	unreadable: "the stored Cursor sign-in could not be read",
 };
 
 /**
@@ -99,9 +114,10 @@ async function readFolder(
 		);
 		complete = false;
 	}
-	const account = ids.size
+	const lookup = ids.size
 		? await (options.accountImpl ?? existingAccount)(root)
 		: null;
+	const account = lookup && "scope" in lookup ? lookup : null;
 	const refreshKey = JSON.stringify([root, storeRoot(), file]);
 	let refreshState = accountRefreshes.get(refreshKey);
 	if (!refreshState) {
@@ -117,6 +133,23 @@ async function readFolder(
 		fetchImpl: options.fetchImpl,
 		state: refreshState,
 	});
+	// A sign-in whose usage could not be read is a partial reading: the server
+	// keeps the days it already holds instead of replacing them with estimates.
+	// No sign-in at all is named, but the local reading stays complete.
+	let accountMissing: AccountUsageMissing | undefined;
+	if (lookup && "problem" in lookup)
+		accountMissing = {
+			reason: ACCOUNT_PROBLEMS[lookup.problem],
+			retained: true,
+		};
+	else if (account && refreshState.failure)
+		accountMissing = { reason: refreshState.failure, retained: true };
+	else if (ids.size && !account)
+		accountMissing = {
+			reason: "Cursor is not signed in on this machine",
+			retained: false,
+		};
+	if (accountMissing?.retained) complete = false;
 	const api = cachedEvents(cache, ids);
 	const contributions = local.sessions.flatMap((s) =>
 		localContributions(s, api),
@@ -150,6 +183,7 @@ async function readFolder(
 		contributions,
 		previous: [...loaded.value.local, ...cachedEvents(loaded.value, ids)],
 		complete,
+		...(accountMissing ? { accountMissing } : {}),
 	};
 }
 
@@ -240,6 +274,15 @@ export async function scan(options: ScanOptions): Promise<HarnessScan> {
 		stats: emptyScanStats(),
 	};
 	for (const folder of folders) addStats(local.stats, folder.local.stats);
+	// A failed read outranks a folder with no sign-in, which only counts when
+	// no folder read its account usage.
+	const missing = folders.flatMap((f) =>
+		f.local.sessions.length ? [f.accountMissing] : [],
+	);
+	const accountMissing =
+		missing.find((m) => m?.retained) ??
+		(missing.length && missing.every(Boolean) ? missing[0] : undefined);
+	if (accountMissing) local.stats.accountUsageMissing = accountMissing;
 	if (!discoveryComplete) local.stats.sourceDiscoveryComplete = false;
 	const api = folders.flatMap((f, index) => f.api.filter(owns(index)));
 	const contributions = dedupeNative(

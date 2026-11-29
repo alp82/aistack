@@ -472,6 +472,52 @@ describe("beat one - the summary", () => {
 		);
 	});
 
+	test("a missed account usage lookup says so plainly, with what happens to stored days", () => {
+		const stats = emptyScanStats();
+		stats.accountUsageMissing = {
+			reason: "Cursor keeps its sign-in encrypted in the system keychain",
+			retained: true,
+		};
+		expect(scanNoteLines(stats, "Cursor")).toEqual([
+			"account   Cursor usage not read: Cursor keeps its sign-in encrypted in the system keychain",
+			"          Tokens are estimated from message text. Days already on aistack are kept.",
+		]);
+		stats.accountUsageMissing = {
+			reason: "Cursor is not signed in on this machine",
+			retained: false,
+		};
+		expect(scanNoteLines(stats, "Cursor")).toEqual([
+			"account   Cursor usage not read: Cursor is not signed in on this machine",
+			"          Tokens are estimated from message text.",
+		]);
+	});
+
+	test("the account note renders even when the harness measured no tokens", () => {
+		const stats = emptyScanStats();
+		stats.accountUsageMissing = {
+			reason: "the usage request failed (HTTP 401)",
+			retained: true,
+		};
+		const summary = buildGateSummary({
+			...ctx({
+				payload: {
+					activity: {
+						sessions: 90,
+						activeDayDates: ["2026-07-01"],
+						projectKeys: [],
+						totalTokens: 0,
+						cacheHitShare: 0,
+						subagentShare: 0,
+					},
+				},
+			}),
+			scanStats: { "claude-code": stats },
+		});
+		expect(summary).toContain(
+			"account   Claude Code usage not read: the usage request failed (HTTP 401)",
+		);
+	});
+
 	test("scan notes report .zst rollouts an old runtime cannot read", () => {
 		const stats = emptyScanStats();
 		stats.filesZstdUnsupported = 2;

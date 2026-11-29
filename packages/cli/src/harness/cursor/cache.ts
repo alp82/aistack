@@ -107,7 +107,22 @@ export type AccountRefreshState = {
 	account?: string;
 	windows?: CursorCache["windows"];
 	failedAt?: number;
+	/** Why the last refresh failed, in plain words, kept through the cooldown. */
+	failure?: string;
 };
+
+/** The gate's plain reason for a failed usage request. Never exception text. */
+export function refreshFailure(error: unknown): string {
+	const status = (error as { status?: unknown } | null)?.status;
+	if (typeof status === "number")
+		return `the usage request failed (HTTP ${status})`;
+	const name = (error as { name?: unknown } | null)?.name;
+	if (name === "TimeoutError" || name === "AbortError")
+		return "the usage request timed out";
+	if (error instanceof TypeError)
+		return "the usage request could not reach cursor.com";
+	return "Cursor answered in a form this version cannot read";
+}
 const REFRESH_MS = 300_000;
 const WINDOW_MS = 30 * 86_400_000;
 /** Complete normalized windows replace atomically. ID-less multiplicity is never hashed away. */
@@ -127,6 +142,7 @@ export async function refreshAccount(input: {
 		state.account = account.scope;
 		state.windows = {};
 		state.failedAt = undefined;
+		state.failure = undefined;
 	}
 	const changed = cache.account !== account.scope;
 	const next: CursorCache = {
@@ -136,6 +152,7 @@ export async function refreshAccount(input: {
 	};
 	if (state?.failedAt !== undefined && now - state.failedAt < REFRESH_MS)
 		return next;
+	if (state) state.failure = undefined;
 	// A complete query can still omit activity older than the service's retention.
 	// Preserve empty historical windows previously populated; refresh today's window normally.
 	for (
@@ -154,7 +171,10 @@ export async function refreshAccount(input: {
 			if (previous?.events.length && events.length === 0 && to <= now) continue;
 			next.windows[key] = { from, to, fetchedAt: now, events };
 		} catch (error) {
-			if (state) state.failedAt = now;
+			if (state) {
+				state.failedAt = now;
+				state.failure = refreshFailure(error);
+			}
 			traceError(
 				"cursor account usage refresh (using local and previously cached usage)",
 				error,

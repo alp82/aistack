@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
-import { existingAccount, fetchWindow } from "./account.js";
+import { type Account, existingAccount, fetchWindow } from "./account.js";
 import usagePage from "./fixtures/usage-page.json";
 
 const directories: string[] = [];
@@ -154,8 +154,10 @@ it("reuses only a synthetic existing SQLite login, identifies account changes an
 		db
 			.prepare("INSERT OR REPLACE INTO ItemTable VALUES (?, ?)")
 			.run("cursorAuth/accessToken", token(sub));
+	// Only a usable sign-in has a scope and a cookie.
+	const read = async () => (await existingAccount(root)) as Account | null;
 	put("auth0|synthetic-one");
-	const first = await existingAccount(root);
+	const first = await read();
 	expect(first?.cookie).toBe(
 		`synthetic-one%3A%3A${token("auth0|synthetic-one")}`,
 	);
@@ -167,11 +169,33 @@ it("reuses only a synthetic existing SQLite login, identifies account changes an
 		"cursorAuth/accessToken",
 		renewed,
 	);
-	const refreshed = await existingAccount(root);
+	const refreshed = await read();
 	expect(refreshed?.scope).toBe(first?.scope);
 	expect(refreshed?.cookie).toBe(`synthetic-one%3A%3A${renewed}`);
 	put("auth0|synthetic-two");
-	expect((await existingAccount(root))?.scope).not.toBe(first?.scope);
+	expect((await read())?.scope).not.toBe(first?.scope);
+	db.close();
+});
+
+it("names a sign-in Cursor stores encrypted or unreadable instead of reading it as signed out", async () => {
+	const dir = await mkdtemp(path.join(tmpdir(), "cursor-auth-"));
+	directories.push(dir);
+	const root = path.join(dir, "workspaceStorage");
+	await mkdir(path.join(dir, "globalStorage"));
+	const db = new DatabaseSync(path.join(dir, "globalStorage", "state.vscdb"));
+	db.exec("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)");
+	const put = (value: string) =>
+		db
+			.prepare("INSERT OR REPLACE INTO ItemTable VALUES (?, ?)")
+			.run("cursorAuth/accessToken", value);
+	// Cursor's `cursor_auth_token_encryption_at_rest` gate writes the token as
+	// `cursor-safe-storage:v1:` plus base64 of Electron safeStorage ciphertext.
+	put(
+		`cursor-safe-storage:v1:${Buffer.from("v10synthetic").toString("base64")}`,
+	);
+	expect(await existingAccount(root)).toEqual({ problem: "encrypted" });
+	put("not-a-token");
+	expect(await existingAccount(root)).toEqual({ problem: "unreadable" });
 	db.close();
 });
 

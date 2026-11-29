@@ -22,6 +22,12 @@ export function windowStartMs(now: number, days: number): number {
 	return startOfToday - (days - 1) * 86_400_000;
 }
 
+/**
+ * LOCAL-ONLY: why a harness's account usage lookup did not supply its tokens.
+ * `retained` says the reading went up partial, so stored days are kept.
+ */
+export type AccountUsageMissing = { reason: string; retained: boolean };
+
 export type ScanStats = {
 	/** Local-only: false when profile discovery could not inspect every location. */
 	sourceDiscoveryComplete?: boolean;
@@ -57,6 +63,8 @@ export type ScanStats = {
 	unreadableFiles: Array<{ path: string; reason: string }>;
 	/** Subset of `filesUnreadable`: `.zst` rollouts this Node runtime cannot decompress. */
 	filesZstdUnsupported: number;
+	/** LOCAL-ONLY: set when an account usage lookup supplied no tokens. */
+	accountUsageMissing?: AccountUsageMissing;
 };
 
 export function emptyScanStats(): ScanStats {

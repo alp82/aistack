@@ -582,6 +582,47 @@ it("does not repeat failed account requests during the historical pass", async (
 	expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("marks the reading partial and says so when Cursor keeps its sign-in encrypted", async () => {
+	options.accountImpl = async () => ({ problem: "encrypted" });
+	const fetch = fetcher([event()]);
+	options.fetchImpl = fetch;
+	const reading = await scan(options);
+	expect(fetch).not.toHaveBeenCalled();
+	expect(reading.scanComplete).toBe(false);
+	expect(reading.stats.accountUsageMissing).toEqual({
+		reason: "Cursor keeps its sign-in encrypted in the system keychain",
+		retained: true,
+	});
+	expect(finalize(reading.aggregate).totalTokens).toBe(1000);
+});
+it("marks both passes partial and names the status when the usage request fails", async () => {
+	options.accountImpl = async () => ({ scope: "account-a", cookie: "cookie" });
+	options.fetchImpl = vi
+		.fn<typeof globalThis.fetch>()
+		.mockResolvedValue(new Response(null, { status: 401 }));
+	const missing = {
+		reason: "the usage request failed (HTTP 401)",
+		retained: true,
+	};
+	const recent = await scan(options);
+	expect(recent.scanComplete).toBe(false);
+	expect(recent.stats.accountUsageMissing).toEqual(missing);
+	const history = await scan(options);
+	expect(history.scanComplete).toBe(false);
+	expect(history.stats.accountUsageMissing).toEqual(missing);
+});
+it("names a missing Cursor sign-in and keeps the local reading complete", async () => {
+	const reading = await scan(options);
+	expect(reading.scanComplete).toBe(true);
+	expect(reading.stats.accountUsageMissing).toEqual({
+		reason: "Cursor is not signed in on this machine",
+		retained: false,
+	});
+	options.accountImpl = async () => ({ scope: "account-a", cookie: "cookie" });
+	options.fetchImpl = fetcher([event()]);
+	expect((await scan(options)).stats.accountUsageMissing).toBeUndefined();
+});
+
 it("scopes partial-history in-memory enrichment to the current account", async () => {
 	local.complete = false;
 	options.accountImpl = async () => ({ scope: "account-a", cookie: "cookie" });
