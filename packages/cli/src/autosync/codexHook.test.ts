@@ -4,7 +4,14 @@
 // trust-hash check.
 
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -139,6 +146,36 @@ describe("codexHookTrusted", () => {
 			`[hooks.state."${file}:session_start:0:0"]\ntrusted_hash = "${hash}"\n`,
 		);
 		expect(codexHookTrusted(config, file)).toBe(true);
+	});
+
+	test("matches a key Codex wrote under another spelling of the same home", () => {
+		// Discovery resolves every home to its real path; Codex keys the hook by
+		// the path it was started with, which may run through a symlink.
+		const real = join(dir, "real-home");
+		const linked = join(dir, "linked-home");
+		mkdirSync(real);
+		symlinkSync(real, linked);
+		const realFile = join(real, "hooks.json");
+		installCodexAutoSyncHook(realFile);
+		const normalized = JSON.stringify({
+			event_name: "session_start",
+			hooks: [
+				{
+					async: false,
+					command: CODEX_HOOK_COMMAND,
+					timeout: 30,
+					type: "command",
+				},
+			],
+			matcher: "startup",
+		});
+		const hash = `sha256:${createHash("sha256").update(normalized).digest("hex")}`;
+		const config = join(real, "config.toml");
+		writeFileSync(
+			config,
+			`[hooks.state."${join(linked, "hooks.json")}:session_start:0:0"]\ntrusted_hash = "${hash}"\n`,
+		);
+		expect(codexHookTrusted(config, realFile)).toBe(true);
 	});
 
 	test("rejects the old command-only hash", () => {

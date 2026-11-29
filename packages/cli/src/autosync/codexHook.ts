@@ -15,7 +15,13 @@
 //      one-time trust instruction.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "smol-toml";
@@ -240,13 +246,33 @@ export function codexHookTrusted(
 				const currentHash = `sha256:${createHash("sha256")
 					.update(JSON.stringify(canonicalJson(identity)))
 					.digest("hex")}`;
-				const key = `${hooksFile}:session_start:${groupIndex}:${handlerIndex}`;
-				matches.push(config.hooks?.state?.[key]?.trusted_hash === currentHash);
+				const suffix = `:session_start:${groupIndex}:${handlerIndex}`;
+				matches.push(
+					Object.entries(config.hooks?.state ?? {}).some(
+						([key, state]) =>
+							key.endsWith(suffix) &&
+							state?.trusted_hash === currentHash &&
+							samePath(key.slice(0, -suffix.length), hooksFile),
+					),
+				);
 			}
 		}
 		return matches.length > 0 && matches.every(Boolean);
 	} catch {
 		return null;
+	}
+}
+
+/**
+ * Codex keys a hook by the path it started with, and discovery hands us the
+ * real path. Two spellings of one file (a symlinked home) are the same hook.
+ */
+function samePath(a: string, b: string): boolean {
+	if (a === b) return true;
+	try {
+		return realpathSync(a) === realpathSync(b);
+	} catch {
+		return false;
 	}
 }
 

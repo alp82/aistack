@@ -14,6 +14,9 @@
 // Only "Never ask again" persists a local refusal. A stack that has already
 // decided is never asked at all: `settleAutoSync` reconciles it instead.
 
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import * as p from "@clack/prompts";
 import { setAutoSync } from "../api.js";
 import {
@@ -43,6 +46,7 @@ import {
 	removeCodexAutoSyncHook,
 } from "./codexHook.js";
 import {
+	CURSOR_HOOK_FILE,
 	cursorAutoSyncHookInstalled,
 	installCursorAutoSyncHook,
 	removeCursorAutoSyncHook,
@@ -53,6 +57,14 @@ import {
 	removeGrokAutoSyncHook,
 } from "./grokHook.js";
 import {
+	discoverHookHomes,
+	displayHome,
+	HOOK_HARNESSES,
+	type HookHarness,
+	type HookHomes,
+	hookFile,
+} from "./homes.js";
+import {
 	autoSyncHookInstalled,
 	type HookResult,
 	installAutoSyncHook,
@@ -61,26 +73,178 @@ import {
 
 export interface EnableDeps {
 	settingsFile?: string;
-	installHook?: () => HookResult;
-	removeHook?: () => HookResult;
-	installCodexHook?: () => HookResult;
-	removeCodexHook?: () => HookResult;
+	/** Each per-folder hook operation takes the hook file of one account folder. */
+	installHook?: (file: string) => HookResult;
+	removeHook?: (file: string) => HookResult;
+	installCodexHook?: (file: string) => HookResult;
+	removeCodexHook?: (file: string) => HookResult;
 	installCursorHook?: () => HookResult;
 	removeCursorHook?: () => HookResult;
 	cursorHookInstalledImpl?: () => boolean;
-	installGrokHook?: () => HookResult;
-	removeGrokHook?: () => HookResult;
-	/** Is the Claude Code trigger already on this machine? */
-	hookInstalledImpl?: () => boolean;
-	/** Is the Codex trigger already on this machine? */
-	codexHookInstalledImpl?: () => boolean;
-	/** Is the installed Codex trigger's exact definition trusted? */
-	codexHookTrustedImpl?: () => boolean | null;
-	grokHookInstalledImpl?: () => boolean;
+	installGrokHook?: (file: string) => HookResult;
+	removeGrokHook?: (file: string) => HookResult;
+	/** Is the Claude Code trigger already in this profile? */
+	hookInstalledImpl?: (file: string) => boolean;
+	/** Is the Codex trigger already in this home? */
+	codexHookInstalledImpl?: (file: string) => boolean;
+	/** Is the installed Codex trigger's exact definition trusted in this home? */
+	codexHookTrustedImpl?: (
+		configFile: string,
+		hooksFile: string,
+	) => boolean | null;
+	grokHookInstalledImpl?: (file: string) => boolean;
+	/** Every account folder per harness. Defaults to the scans' discovery. */
+	homesImpl?: () => Promise<HookHomes>;
+	/** The folder printed as `~`. Tests only. */
+	homeDir?: string;
 	/** Override the detected harness set. Tests only. */
 	detectedImpl?: () => Promise<HarnessAdapter[]>;
 	getTokenImpl?: () => string | null;
 	setAutoSyncImpl?: typeof setAutoSync;
+}
+
+const HARNESS_NAME: Record<HookHarness, string> = {
+	claude: CLAUDE_HARNESS_NAME,
+	codex: CODEX_HARNESS_NAME,
+	grok: GROK_HARNESS_NAME,
+};
+
+interface HookOps {
+	install: (file: string) => HookResult;
+	remove: (file: string) => HookResult;
+	installed: (file: string) => boolean;
+}
+
+function hookOps(deps: EnableDeps): Record<HookHarness, HookOps> {
+	return {
+		claude: {
+			install: deps.installHook ?? ((file) => installAutoSyncHook(file)),
+			remove: deps.removeHook ?? ((file) => removeAutoSyncHook(file)),
+			installed:
+				deps.hookInstalledImpl ?? ((file) => autoSyncHookInstalled(file)),
+		},
+		codex: {
+			install:
+				deps.installCodexHook ?? ((file) => installCodexAutoSyncHook(file)),
+			remove: deps.removeCodexHook ?? ((file) => removeCodexAutoSyncHook(file)),
+			installed:
+				deps.codexHookInstalledImpl ??
+				((file) => codexAutoSyncHookInstalled(file)),
+		},
+		grok: {
+			install:
+				deps.installGrokHook ?? ((file) => installGrokAutoSyncHook(file)),
+			remove: deps.removeGrokHook ?? ((file) => removeGrokAutoSyncHook(file)),
+			installed:
+				deps.grokHookInstalledImpl ??
+				((file) => grokAutoSyncHookInstalled(file)),
+		},
+	};
+}
+
+/** Discovered folders plus every folder this machine recorded a hook in. */
+function hookTargets(
+	harness: HookHarness,
+	homes: HookHomes,
+	settingsFile: string | undefined,
+): string[] {
+	const recorded = getSettings(settingsFile).autoSyncHookHomes?.[harness] ?? [];
+	return [...new Set([...homes[harness], ...recorded])];
+}
+
+function recordHookHomes(
+	settingsFile: string | undefined,
+	harness: HookHarness,
+	update: (recorded: string[]) => string[],
+): void {
+	const all = getSettings(settingsFile).autoSyncHookHomes ?? {};
+	const next = update(all[harness] ?? []);
+	saveSettings(
+		{ autoSyncHookHomes: { ...all, [harness]: next } },
+		settingsFile,
+	);
+}
+
+/**
+ * Write the hook into each folder of one harness (only where it is missing,
+ * when `onlyMissing`). Every folder is tried even after a failure, and every
+ * written folder is recorded so disable can find it again.
+ */
+function writeHooks(
+	harness: HookHarness,
+	homes: string[],
+	deps: EnableDeps,
+	onlyMissing: boolean,
+): { written: string[]; failures: string[] } {
+	const ops = hookOps(deps)[harness];
+	const written: string[] = [];
+	const failures: string[] = [];
+	for (const home of homes) {
+		const file = hookFile(harness, home);
+		if (onlyMissing && ops.installed(file)) continue;
+		const result = ops.install(file);
+		if (result.ok) written.push(home);
+		else
+			failures.push(
+				`${harnessLabel(HARNESS_NAME[harness])} (${displayHome(home, deps.homeDir)}): ${result.message}`,
+			);
+	}
+	if (written.length > 0) {
+		recordHookHomes(deps.settingsFile, harness, (recorded) => [
+			...new Set([...recorded, ...written]),
+		]);
+	}
+	return { written, failures };
+}
+
+/**
+ * Remove the hook from every discovered and every recorded folder of every
+ * harness. A folder whose removal succeeded leaves the record; a failed one
+ * stays, so the next interactive sync retries it.
+ */
+function removeHooks(
+	homes: HookHomes,
+	deps: EnableDeps,
+): { results: HookResult[]; failures: string[] } {
+	const results: HookResult[] = [];
+	const failures: string[] = [];
+	const ops = hookOps(deps);
+	for (const harness of HOOK_HARNESSES) {
+		const removed: string[] = [];
+		for (const home of hookTargets(harness, homes, deps.settingsFile)) {
+			const result = ops[harness].remove(hookFile(harness, home));
+			results.push(result);
+			if (result.ok) removed.push(home);
+			else failures.push(result.message);
+		}
+		if (
+			(getSettings(deps.settingsFile).autoSyncHookHomes?.[harness] ?? []).length
+		)
+			recordHookHomes(deps.settingsFile, harness, (recorded) =>
+				recorded.filter((home) => !removed.includes(home)),
+			);
+	}
+	const cursor = (deps.removeCursorHook ?? removeCursorAutoSyncHook)();
+	results.push(cursor);
+	if (!cursor.ok) failures.push(cursor.message);
+	return { results, failures };
+}
+
+/**
+ * The one-time Codex approval. Codex pins each hook by its file, so every
+ * newly hooked home needs `/hooks` once, run inside Codex with that account.
+ */
+function codexTrustLine(written: string[], deps: EnableDeps): string | null {
+	const trusted = deps.codexHookTrustedImpl ?? codexHookTrusted;
+	const untrusted = written.filter(
+		(home) =>
+			trusted(join(home, "config.toml"), hookFile("codex", home)) !== true,
+	);
+	if (untrusted.length === 0) return null;
+	const names = untrusted.map((home) => displayHome(home, deps.homeDir));
+	return untrusted.length === 1
+		? `Codex hook written to ${names[0]}. Open Codex with that account and run /hooks once to trust it, or it will not run.`
+		: `Codex hook written to ${names.join(", ")}. Open Codex with each of these accounts and run /hooks once to trust it, or it will not run there.`;
 }
 
 /** What an unlinked machine is told when it tries to grant the permission. */
@@ -130,24 +294,24 @@ export async function enableAutoSync(
 		};
 	}
 
-	if (names.has(CLAUDE_HARNESS_NAME)) {
-		const result = (deps.installHook ?? installAutoSyncHook)();
-		if (!result.ok) return result;
-	}
-
+	// A hook in every account folder of every active harness, so a session in
+	// any account triggers the sync.
+	const homes = await (deps.homesImpl ?? discoverHookHomes)();
+	const failures: string[] = [];
 	let trustLine: string | null = null;
-	if (names.has(CODEX_HARNESS_NAME)) {
-		const codexResult = (deps.installCodexHook ?? installCodexAutoSyncHook)();
-		if (!codexResult.ok) return codexResult;
-		// The one-time /hooks trust step (#65 §6) - repeated by the next
-		// interactive sync while the hook stays untrusted.
-		if ((deps.codexHookTrustedImpl ?? codexHookTrusted)() !== true) {
-			trustLine = codexResult.message;
-		}
+	for (const harness of HOOK_HARNESSES) {
+		if (!names.has(HARNESS_NAME[harness])) continue;
+		const result = writeHooks(harness, homes[harness], deps, false);
+		failures.push(...result.failures);
+		// The one-time /hooks trust step (#65 §6), per newly hooked home. The
+		// next interactive sync repeats it while a hook stays untrusted.
+		if (harness === "codex") trustLine = codexTrustLine(result.written, deps);
 	}
-	if (names.has(GROK_HARNESS_NAME)) {
-		const grokResult = (deps.installGrokHook ?? installGrokAutoSyncHook)();
-		if (!grokResult.ok) return grokResult;
+	if (failures.length > 0) {
+		return {
+			ok: false,
+			message: `Auto-sync is on for this stack, but a hook could not be written: ${failures.join("; ")}`,
+		};
 	}
 
 	if (names.has(CURSOR_HARNESS_NAME)) {
@@ -201,13 +365,8 @@ export async function disableAutoSync(
 		},
 		deps.settingsFile,
 	);
-	const result = (deps.removeHook ?? removeAutoSyncHook)();
-	const codexResult = (deps.removeCodexHook ?? removeCodexAutoSyncHook)();
-	const grokResult = (deps.removeGrokHook ?? removeGrokAutoSyncHook)();
-	const cursorResult = (deps.removeCursorHook ?? removeCursorAutoSyncHook)();
-	const failures = [result, codexResult, grokResult, cursorResult]
-		.filter((r) => !r.ok)
-		.map((r) => r.message);
+	const homes = await (deps.homesImpl ?? discoverHookHomes)();
+	const { failures } = removeHooks(homes, deps);
 
 	const token = (deps.getTokenImpl ?? getToken)();
 	if (token !== null) {
@@ -270,17 +429,12 @@ export async function reconcileAutoSync(
 			},
 			deps.settingsFile,
 		);
-		const results = [
-			(deps.removeHook ?? removeAutoSyncHook)(),
-			(deps.removeCodexHook ?? removeCodexAutoSyncHook)(),
-			(deps.removeGrokHook ?? removeGrokAutoSyncHook)(),
-			(deps.removeCursorHook ?? removeCursorAutoSyncHook)(),
-		];
-		const failures = results.filter((result) => !result.ok);
+		const homes = await (deps.homesImpl ?? discoverHookHomes)();
+		const { results, failures } = removeHooks(homes, deps);
 		if (failures.length > 0) {
 			return {
 				ok: false,
-				message: `Auto-sync is off on this machine, but a trigger could not be removed: ${failures.map((result) => result.message).join("; ")}. The next interactive sync will retry.`,
+				message: `Auto-sync is off on this machine, but a trigger could not be removed: ${failures.join("; ")}. The next interactive sync will retry.`,
 			};
 		}
 		const changed =
@@ -297,40 +451,32 @@ export async function reconcileAutoSync(
 	if (detected.length === 0) return null;
 	const names = new Set(detected.map((a) => a.name));
 
+	const homes = await (deps.homesImpl ?? discoverHookHomes)();
 	const installed: string[] = [];
 	const failures: string[] = [];
-	const install = (
-		harnessName: string,
-		isInstalled: () => boolean,
-		write: () => HookResult,
-	) => {
-		if (!names.has(harnessName) || isInstalled()) return;
-		const result = write();
-		if (result.ok) installed.push(harnessLabel(harnessName));
+	let trustLine: string | null = null;
+	for (const harness of HOOK_HARNESSES) {
+		if (!names.has(HARNESS_NAME[harness])) continue;
+		const result = writeHooks(harness, homes[harness], deps, true);
+		failures.push(...result.failures);
+		if (result.written.length > 0) {
+			const label = harnessLabel(HARNESS_NAME[harness]);
+			installed.push(
+				homes[harness].length > 1
+					? `${label} (${result.written.map((home) => displayHome(home, deps.homeDir)).join(", ")})`
+					: label,
+			);
+		}
+		if (harness === "codex") trustLine = codexTrustLine(result.written, deps);
+	}
+	if (
+		names.has(CURSOR_HARNESS_NAME) &&
+		!(deps.cursorHookInstalledImpl ?? cursorAutoSyncHookInstalled)()
+	) {
+		const result = (deps.installCursorHook ?? installCursorAutoSyncHook)();
+		if (result.ok) installed.push(harnessLabel(CURSOR_HARNESS_NAME));
 		else failures.push(result.message);
-	};
-
-	install(
-		CLAUDE_HARNESS_NAME,
-		deps.hookInstalledImpl ?? autoSyncHookInstalled,
-		deps.installHook ?? installAutoSyncHook,
-	);
-	install(
-		CODEX_HARNESS_NAME,
-		deps.codexHookInstalledImpl ?? codexAutoSyncHookInstalled,
-		deps.installCodexHook ?? installCodexAutoSyncHook,
-	);
-	install(
-		GROK_HARNESS_NAME,
-		deps.grokHookInstalledImpl ?? grokAutoSyncHookInstalled,
-		deps.installGrokHook ?? installGrokAutoSyncHook,
-	);
-
-	install(
-		CURSOR_HARNESS_NAME,
-		deps.cursorHookInstalledImpl ?? cursorAutoSyncHookInstalled,
-		deps.installCursorHook ?? installCursorAutoSyncHook,
-	);
+	}
 
 	if (failures.length > 0) {
 		return {
@@ -355,11 +501,95 @@ export async function reconcileAutoSync(
 	if (installed.length === 0 && mirrored) return null;
 	return {
 		ok: true,
-		message:
+		message: [
 			installed.length > 0
 				? `Auto-sync is on for this stack. Installed the ${installed.join(" and ")} trigger on this machine; it runs about every ${frequencyHours}h during session activity.`
 				: `Auto-sync is on for this stack. It runs about every ${frequencyHours}h when a ${harnessListLabel(detected)} ${names.has(CURSOR_HARNESS_NAME) ? "session is active" : "session starts"}.`,
+			...(trustLine ? [trustLine] : []),
+		].join("\n"),
 	};
+}
+
+/**
+ * The reminder an interactive sync prints while a Codex hook is installed but
+ * verifiably untrusted, naming each such home. An unreadable config stays
+ * silent (`codexHookTrusted` returns null).
+ */
+export async function codexTrustReminder(
+	deps: EnableDeps = {},
+): Promise<string | null> {
+	const homes = await (deps.homesImpl ?? discoverHookHomes)();
+	const installed = hookOps(deps).codex.installed;
+	const trusted = deps.codexHookTrustedImpl ?? codexHookTrusted;
+	const untrusted = hookTargets("codex", homes, deps.settingsFile).filter(
+		(home) =>
+			installed(hookFile("codex", home)) &&
+			trusted(join(home, "config.toml"), hookFile("codex", home)) === false,
+	);
+	if (untrusted.length === 0) return null;
+	return `The auto-sync hook in ${untrusted.map((home) => displayHome(home, deps.homeDir)).join(", ")} is not trusted yet. Open Codex with ${untrusted.length === 1 ? "that account" : "each of these accounts"} and run /hooks once, or it will not run.`;
+}
+
+/**
+ * `sync --auto status`: the local flag, then one line per account folder with
+ * the state of its hook. Folders print relative to `~` (see `displayHome`), and
+ * nothing here leaves the machine. A folder that does not exist and holds no
+ * hook is left out, so a harness this machine never ran prints nothing.
+ */
+export async function autoSyncStatus(deps: EnableDeps = {}): Promise<string[]> {
+	const config = getSettings(deps.settingsFile).autoSync;
+	const lines = [
+		config === undefined
+			? "Auto-sync is not set up on this machine."
+			: config.enabled
+				? `Auto-sync is on, about every ${normalizeFrequencyHours(config.frequencyHours)}h.`
+				: "Auto-sync is off on this machine.",
+	];
+	const homes = await (deps.homesImpl ?? discoverHookHomes)();
+	const ops = hookOps(deps);
+	const trusted = deps.codexHookTrustedImpl ?? codexHookTrusted;
+	const rows: [string, string, string][] = [];
+	for (const harness of HOOK_HARNESSES) {
+		for (const home of hookTargets(harness, homes, deps.settingsFile)) {
+			const file = hookFile(harness, home);
+			const installed = ops[harness].installed(file);
+			if (!installed && !existsSync(home)) continue;
+			let state = installed ? "hook installed" : "no hook";
+			if (installed && harness === "codex") {
+				const trust = trusted(join(home, "config.toml"), file);
+				if (trust === true) state = "hook installed, trusted";
+				else if (trust === false)
+					state = "hook installed, not trusted yet: run /hooks in Codex";
+			}
+			rows.push([
+				harnessLabel(HARNESS_NAME[harness]),
+				displayHome(home, deps.homeDir),
+				state,
+			]);
+		}
+	}
+	const cursorHome = dirname(CURSOR_HOOK_FILE);
+	const cursorInstalled = (
+		deps.cursorHookInstalledImpl ?? cursorAutoSyncHookInstalled
+	)();
+	if (cursorInstalled || existsSync(cursorHome)) {
+		rows.push([
+			harnessLabel(CURSOR_HARNESS_NAME),
+			displayHome(cursorHome, deps.homeDir ?? homedir()),
+			cursorInstalled ? "hook installed" : "no hook",
+		]);
+	}
+	if (rows.length === 0) {
+		lines.push("No harness folders found on this machine.");
+		return lines;
+	}
+	const width = (i: number) => Math.max(...rows.map((row) => row[i].length));
+	for (const [label, folder, state] of rows) {
+		lines.push(
+			`${label.padEnd(width(0))}  ${folder.padEnd(width(1))}  ${state}`,
+		);
+	}
+	return lines;
 }
 
 /**

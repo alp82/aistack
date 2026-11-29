@@ -53,7 +53,7 @@ program
 	.description("Scan, preview, and publish measured usage (rolling 30 days)")
 	.option(
 		"--auto [state]",
-		"silent background sync; 'on' asks your stack for the permission and installs harness hooks, 'off' revokes both",
+		"silent background sync; 'on' asks your stack for the permission and installs a hook in every account folder of each harness, 'off' revokes both, 'status' lists each folder's hook",
 	)
 	.option(
 		"--every <hours>",

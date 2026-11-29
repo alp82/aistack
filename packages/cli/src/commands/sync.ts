@@ -13,11 +13,8 @@ import { traceError } from "../trace.js";
 import * as p from "@clack/prompts";
 import { BASE_URL, syncPublish } from "../api.js";
 import {
-	CODEX_TRUST_INSTRUCTION,
-	codexAutoSyncHookInstalled,
-	codexHookTrusted,
-} from "../autosync/codexHook.js";
-import {
+	autoSyncStatus,
+	codexTrustReminder,
 	disableAutoSync,
 	enableAutoSync,
 	settleAutoSync,
@@ -92,9 +89,18 @@ export async function syncCommand(options: SyncOptions = {}): Promise<void> {
 		}
 		return;
 	}
+	if (options.auto === "status") {
+		intro("sync");
+		const [first, ...rows] = await autoSyncStatus();
+		p.log.message([first, ...rows.map((row) => dim(row))].join("\n"));
+		outro("done");
+		return;
+	}
 	if (options.auto !== undefined) {
 		intro("sync");
-		outroError(`unknown --auto value "${options.auto}" (use on or off)`);
+		outroError(
+			`unknown --auto value "${options.auto}" (use on, off or status)`,
+		);
 		process.exitCode = 1;
 		return;
 	}
@@ -111,9 +117,8 @@ export async function syncCommand(options: SyncOptions = {}): Promise<void> {
 	// The Codex hook does not run until the user trusts it via /hooks (#65 §6).
 	// Repeat the one-time instruction while the hook is installed but the trust
 	// hash is verifiably absent; an unreadable config stays silent.
-	if (codexAutoSyncHookInstalled() && codexHookTrusted() === false) {
-		p.log.warn(CODEX_TRUST_INSTRUCTION);
-	}
+	const trustReminder = await codexTrustReminder();
+	if (trustReminder) p.log.warn(trustReminder);
 
 	// The whole premise of this channel is a human at a terminal. A pipe or a
 	// model-launched Bash call has no TTY, and a gate that cannot ask must not

@@ -154,6 +154,13 @@ export interface Settings {
 	autoSyncNeverAskAgain?: boolean;
 	autoSync?: AutoSyncConfig;
 	autoSyncState?: AutoSyncState;
+	/**
+	 * Every account folder this machine wrote an auto-sync hook into, per
+	 * harness. Disable removes from these as well as from what discovery finds,
+	 * so a folder named only by an environment variable in another shell is
+	 * still cleaned up. Local only: never sent anywhere.
+	 */
+	autoSyncHookHomes?: Partial<Record<"claude" | "codex" | "grok", string[]>>;
 }
 
 export function getSettings(file: string = SETTINGS_FILE): Settings {

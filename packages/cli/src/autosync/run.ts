@@ -22,11 +22,8 @@ import { traceError } from "../trace.js";
 
 import {
 	appendFileSync,
-	closeSync,
 	mkdirSync,
-	openSync,
 	readFileSync,
-	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -41,6 +38,7 @@ import {
 } from "../config.js";
 import { loadSyncConfig } from "../harness/shared/allowlist.js";
 import { stageSync } from "../sync/stage.js";
+import { reserveAttempt } from "./reserve.js";
 
 export const SYNC_LOG_FILE = join(homedir(), ".config", "aistack", "sync.log");
 
@@ -78,28 +76,6 @@ export function appendLogLine(file: string, line: string): void {
 	}
 }
 
-function reserveAttempt(file: string, now: number, windowMs: number): boolean {
-	mkdirSync(dirname(file), { recursive: true });
-	for (;;) {
-		try {
-			const fd = openSync(file, "wx");
-			writeFileSync(fd, String(now));
-			closeSync(fd);
-			return true;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			const held = Number(readFileSync(file, "utf-8"));
-			if (Number.isFinite(held) && now - held < windowMs) return false;
-			try {
-				unlinkSync(file);
-			} catch (unlinkError) {
-				if ((unlinkError as NodeJS.ErrnoException).code !== "ENOENT")
-					throw unlinkError;
-			}
-		}
-	}
-}
-
 export async function runAutoSync(deps: AutoSyncDeps): Promise<void> {
 	const now = (deps.now ?? Date.now)();
 	const settingsFile = deps.settingsFile;
@@ -128,6 +104,8 @@ export async function runAutoSync(deps: AutoSyncDeps): Promise<void> {
 	const reservationFile =
 		deps.reservationFile ??
 		`${settingsFile ?? join(homedir(), ".config", "aistack", "settings.json")}.auto-sync-attempt`;
+	// One reservation per machine: hooks in several account folders can start
+	// several runs at once, and only one of them gets past this line.
 	if (!reserveAttempt(reservationFile, now, windowMs)) return;
 	saveSettings({ autoSyncState: { ...state, lastRunAt: now } }, settingsFile);
 

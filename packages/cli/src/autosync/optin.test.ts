@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -9,7 +9,11 @@ import {
 	cursorAdapter,
 	grokAdapter,
 } from "../harness/index.js";
+import { CODEX_HOOK_COMMAND, codexAutoSyncHookInstalled } from "./codexHook.js";
+import { grokAutoSyncHookInstalled } from "./grokHook.js";
+import { autoSyncHookInstalled } from "./hook.js";
 import {
+	autoSyncStatus,
 	disableAutoSync,
 	type EnableDeps,
 	enableAutoSync,
@@ -31,11 +35,23 @@ import {
  */
 
 vi.mock("./cursorHook.js", () => ({
+	CURSOR_HOOK_FILE: "/nonexistent/aistack-test/.cursor/hooks.json",
 	cursorAutoSyncHookInstalled: () => false,
 	installCursorAutoSyncHook: () => ({ ok: true, message: "written" }),
 	removeCursorAutoSyncHook: () => ({
 		ok: true,
 		message: "no Cursor hook to remove",
+	}),
+}));
+
+// One folder per harness unless a test says otherwise. The paths never exist,
+// so a default (unmocked) remover finds nothing and writes nothing.
+vi.mock("./homes.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./homes.js")>()),
+	discoverHookHomes: async () => ({
+		claude: ["/nonexistent/aistack-test/.claude"],
+		codex: ["/nonexistent/aistack-test/.codex"],
+		grok: ["/nonexistent/aistack-test/.grok"],
 	}),
 }));
 
@@ -846,4 +862,187 @@ test("Cursor trigger failures do not claim installation; disable gates first eve
 	});
 	expect(result.ok).toBe(false);
 	expect(result.message).toContain("nothing will publish");
+});
+
+/**
+ * Every account folder (#auto-sync-homes). A Claude Code profile, a Codex home
+ * or a Grok Build home per account, each with its own hook. These run the REAL
+ * hook writers against folders under the test's temporary directory.
+ */
+describe("hooks in every account folder", () => {
+	const homes = () => ({
+		claude: [join(dir, ".claude"), join(dir, ".claude-work")],
+		codex: [join(dir, ".codex"), join(dir, ".codex-work")],
+		grok: [join(dir, ".grok"), join(dir, ".grok2")],
+	});
+	const all: Pick<EnableDeps, "detectedImpl"> = {
+		detectedImpl: async () => [claudeAdapter, codexAdapter, grokAdapter],
+	};
+	const read = (file: string) => readFileSync(file, "utf-8");
+
+	test("enable writes the hook into every folder of every harness", async () => {
+		const res = await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...all,
+			homesImpl: async () => homes(),
+		});
+		expect(res.ok).toBe(true);
+		for (const home of homes().claude) {
+			expect(autoSyncHookInstalled(join(home, "settings.json"))).toBe(true);
+		}
+		for (const home of homes().codex) {
+			expect(codexAutoSyncHookInstalled(join(home, "hooks.json"))).toBe(true);
+		}
+		for (const home of homes().grok) {
+			expect(
+				grokAutoSyncHookInstalled(join(home, "hooks", "aistack.json")),
+			).toBe(true);
+		}
+	});
+
+	test("the Codex hook text stays byte-for-byte identical in every home", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...codexOnly,
+			homesImpl: async () => homes(),
+		});
+		for (const home of homes().codex) {
+			const parsed = JSON.parse(read(join(home, "hooks.json")));
+			expect(parsed.hooks.SessionStart).toEqual([
+				{
+					matcher: "startup",
+					hooks: [
+						{ type: "command", command: CODEX_HOOK_COMMAND, timeout: 30 },
+					],
+				},
+			]);
+		}
+	});
+
+	test("enable tells the user each new Codex home needs /hooks once", async () => {
+		const res = await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...codexOnly,
+			homesImpl: async () => homes(),
+		});
+		expect(res.message).toContain("/hooks");
+		expect(res.message).toContain(".codex-work");
+		// The terminal line never names the user's home folder.
+		expect(res.message).not.toContain(dir);
+	});
+
+	test("disable removes the hook from every folder, including one discovery no longer finds", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...all,
+			homesImpl: async () => homes(),
+		});
+		// The work profile was configured by an environment variable that this
+		// shell does not have. The recorded install still reaches it.
+		const res = await disableAutoSync({
+			settingsFile,
+			...linked,
+			homesImpl: async () => ({
+				claude: [join(dir, ".claude")],
+				codex: [join(dir, ".codex")],
+				grok: [join(dir, ".grok")],
+			}),
+		});
+		expect(res.ok).toBe(true);
+		for (const home of homes().claude) {
+			expect(autoSyncHookInstalled(join(home, "settings.json"))).toBe(false);
+		}
+		for (const home of homes().codex) {
+			expect(codexAutoSyncHookInstalled(join(home, "hooks.json"))).toBe(false);
+		}
+		for (const home of homes().grok) {
+			expect(
+				grokAutoSyncHookInstalled(join(home, "hooks", "aistack.json")),
+			).toBe(false);
+		}
+	});
+
+	test("repair adds the hook to a new account folder and names it", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...codexOnly,
+			homesImpl: async () => ({
+				claude: [],
+				codex: [join(dir, ".codex")],
+				grok: [],
+			}),
+		});
+		const res = await reconcileAutoSync(
+			{ enabled: true, frequencyHours: 6 },
+			{ settingsFile, ...codexOnly, homesImpl: async () => homes() },
+		);
+		expect(res?.ok).toBe(true);
+		expect(res?.message).toContain(".codex-work");
+		expect(res?.message).toContain("/hooks");
+		expect(
+			codexAutoSyncHookInstalled(join(dir, ".codex-work", "hooks.json")),
+		).toBe(true);
+	});
+
+	test("repair is quiet when every folder already has its hook", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...all,
+			homesImpl: async () => homes(),
+		});
+		const res = await reconcileAutoSync(
+			{ enabled: true, frequencyHours: 6 },
+			{ settingsFile, ...all, homesImpl: async () => homes() },
+		);
+		expect(res).toBeNull();
+	});
+
+	test("a revoke from the stack removes the hook from every folder", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...all,
+			homesImpl: async () => homes(),
+		});
+		const res = await reconcileAutoSync(
+			{ enabled: false, frequencyHours: 6 },
+			{ settingsFile, homesImpl: async () => homes() },
+		);
+		expect(res?.ok).toBe(true);
+		for (const home of homes().codex) {
+			expect(codexAutoSyncHookInstalled(join(home, "hooks.json"))).toBe(false);
+		}
+	});
+
+	test("status prints one line per folder without the home path", async () => {
+		await enableAutoSync(6, {
+			settingsFile,
+			...linked,
+			...codexOnly,
+			homesImpl: async () => ({
+				claude: [],
+				codex: [join(dir, ".codex")],
+				grok: [],
+			}),
+		});
+		for (const folder of [".claude", ".claude-work", ".codex-work"])
+			mkdirSync(join(dir, folder), { recursive: true });
+		const lines = await autoSyncStatus({
+			settingsFile,
+			homesImpl: async () => homes(),
+			homeDir: dir,
+		});
+		const text = lines.join("\n");
+		expect(text).toContain("on");
+		expect(text).toMatch(/Codex\s+~\/\.codex\s+hook installed/);
+		expect(text).toMatch(/Codex\s+~\/\.codex-work\s+no hook/);
+		expect(text).toMatch(/Claude Code\s+~\/\.claude-work\s+no hook/);
+		expect(text).not.toContain(dir);
+	});
 });
