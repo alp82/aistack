@@ -43,6 +43,7 @@ import {
 	messageTimes,
 	reconcile,
 } from "./evidence.js";
+import { cursorKeychain, type KeychainReader } from "./keychain.js";
 import { type LocalRead, readLocal, storeRoot } from "./local.js";
 import { discoverCursorRoots } from "./roots.js";
 import { projectHistory } from "./workflow.js";
@@ -58,7 +59,12 @@ export type ScanOptions = HarnessScanOptions & {
 		root: string,
 		onProgress?: (files: number, total?: number) => void,
 	) => Promise<LocalRead>;
-	accountImpl?: (root: string) => Promise<Account | AccountProblem | null>;
+	accountImpl?: (
+		root: string,
+		options: { keychain?: KeychainReader },
+	) => Promise<Account | AccountProblem | null>;
+	/** The Keychain reader an interactive sync opens. Tests only. */
+	keychainImpl?: KeychainReader;
 	fetchImpl?: typeof fetch;
 };
 // Keep successful account reads and a failure cooldown across this process's
@@ -79,6 +85,10 @@ type FolderRead = {
 
 const ACCOUNT_PROBLEMS: Record<AccountProblem["problem"], string> = {
 	encrypted: "Cursor keeps its sign-in encrypted in the system keychain",
+	"keychain-denied": "Keychain access to Cursor Safe Storage was denied",
+	"keychain-missing":
+		"the Cursor Safe Storage item is missing from the Keychain",
+	undecryptable: "the encrypted Cursor sign-in could not be decrypted",
 	unreadable: "the stored Cursor sign-in could not be read",
 };
 
@@ -115,7 +125,12 @@ async function readFolder(
 		complete = false;
 	}
 	const lookup = ids.size
-		? await (options.accountImpl ?? existingAccount)(root)
+		? await (options.accountImpl ?? existingAccount)(
+				root,
+				options.keychain
+					? { keychain: options.keychainImpl ?? cursorKeychain }
+					: {},
+			)
 		: null;
 	const account = lookup && "scope" in lookup ? lookup : null;
 	const refreshKey = JSON.stringify([root, storeRoot(), file]);

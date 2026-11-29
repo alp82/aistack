@@ -30,6 +30,11 @@ export type HarnessScan = {
 export type HarnessScanOptions = {
 	/** Skip optional workflow extraction when the stack has disabled publication. */
 	publishWorkflow?: boolean;
+	/**
+	 * Interactive sync only: an adapter may read the OS keychain, which can
+	 * show a system prompt. Auto-sync and every other caller leave it unset.
+	 */
+	keychain?: boolean;
 	/** Only count records with a timestamp at or after this epoch ms. */
 	sinceMs: number;
 	/** Files (or sessions) read so far, and the total when the scan knows it. */

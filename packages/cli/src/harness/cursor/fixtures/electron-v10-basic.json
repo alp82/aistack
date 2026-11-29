@@ -1,0 +1,5 @@
+{
+	"//": "Written by Electron 43 safeStorage on Linux with --password-store=basic: key tag v10, Chromium fixed password peanuts, 1 PBKDF2 iteration. The AES-128-CBC, IV, padding and salt match macOS, which uses the Keychain password and 1003 iterations.",
+	"plain": "header.eyJzdWIiOiJhdXRoMHx1c2VyX3N5bnRoZXRpYyJ9.signature-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+	"stored": "cursor-safe-storage:v1:djEwSHItON2/6kyXAFbDewATou7TsxGPG8/oMYluemPWfL6HO6ykAs8hY8KmVmN118EHIlhi0qp8NZ5cOXRmxWeH5cb0x3Jov873hsyalx4jbo8iK1d4yQTwLmbpDUlONhrm"
+}

@@ -3,8 +3,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
-import { type Account, existingAccount, fetchWindow } from "./account.js";
+import {
+	type Account,
+	existingAccount,
+	fetchWindow,
+	KEYCHAIN_NOTICE,
+	keychainNotice,
+} from "./account.js";
 import usagePage from "./fixtures/usage-page.json";
+import { sealForMac } from "./fixtures.js";
+import type { KeychainRead } from "./keychain.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -197,6 +205,80 @@ it("names a sign-in Cursor stores encrypted or unreadable instead of reading it 
 	put("not-a-token");
 	expect(await existingAccount(root)).toEqual({ problem: "unreadable" });
 	db.close();
+});
+
+async function encryptedSignIn(stored: string) {
+	const dir = await mkdtemp(path.join(tmpdir(), "cursor-auth-"));
+	directories.push(dir);
+	await mkdir(path.join(dir, "globalStorage"));
+	const db = new DatabaseSync(path.join(dir, "globalStorage", "state.vscdb"));
+	db.exec("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)");
+	db.prepare("INSERT INTO ItemTable VALUES (?, ?)").run(
+		"cursorAuth/accessToken",
+		stored,
+	);
+	db.close();
+	return path.join(dir, "workspaceStorage");
+}
+const jwt = `header.${Buffer.from(JSON.stringify({ sub: "auth0|user_synthetic" })).toString("base64url")}.signature`;
+const keychain = (read: KeychainRead) => vi.fn(async () => read);
+
+it("opens an encrypted sign-in with the Keychain password when an interactive sync allows it", async () => {
+	const root = await encryptedSignIn(sealForMac(jwt, "keychain-pw"));
+	const read = keychain({ password: "keychain-pw" });
+	const account = await existingAccount(root, { keychain: read });
+	expect(account).toEqual({
+		scope: expect.any(String),
+		cookie: `user_synthetic%3A%3A${jwt}`,
+	});
+	expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	[{ failure: "denied" } as const, "keychain-denied"],
+	[{ failure: "missing" } as const, "keychain-missing"],
+	[{ failure: "unsupported" } as const, "encrypted"],
+	[{ password: "wrong-pw" }, "undecryptable"],
+])("names a Keychain read that yields %j", async (read, problem) => {
+	const root = await encryptedSignIn(sealForMac(jwt, "keychain-pw"));
+	expect(await existingAccount(root, { keychain: keychain(read) })).toEqual({
+		problem,
+	});
+});
+
+it("names a corrupt encrypted payload", async () => {
+	const root = await encryptedSignIn(
+		`cursor-safe-storage:v1:${Buffer.from("v10short").toString("base64")}`,
+	);
+	expect(
+		await existingAccount(root, {
+			keychain: keychain({ password: "keychain-pw" }),
+		}),
+	).toEqual({ problem: "undecryptable" });
+});
+
+it("never asks the Keychain without an interactive sync or for a plain token", async () => {
+	const read = keychain({ password: "keychain-pw" });
+	const root = await encryptedSignIn(sealForMac(jwt, "keychain-pw"));
+	expect(await existingAccount(root)).toEqual({ problem: "encrypted" });
+	const plain = await encryptedSignIn(jwt);
+	expect(
+		(await existingAccount(plain, { keychain: read })) as Account,
+	).toMatchObject({ cookie: `user_synthetic%3A%3A${jwt}` });
+	expect(read).not.toHaveBeenCalled();
+});
+
+it("explains the Keychain prompt only on macOS and only for an encrypted sign-in", async () => {
+	const encrypted = await encryptedSignIn(sealForMac(jwt, "keychain-pw"));
+	const plain = await encryptedSignIn(jwt);
+	expect(await keychainNotice([plain, encrypted], "darwin")).toBe(
+		KEYCHAIN_NOTICE,
+	);
+	expect(KEYCHAIN_NOTICE).toContain("Always Allow");
+	expect(KEYCHAIN_NOTICE).toContain("Cursor Safe Storage");
+	expect(await keychainNotice([plain], "darwin")).toBeNull();
+	expect(await keychainNotice([encrypted], "linux")).toBeNull();
+	expect(await keychainNotice([encrypted], "win32")).toBeNull();
 });
 
 it.each([

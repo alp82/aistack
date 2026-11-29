@@ -64,6 +64,33 @@ test("uses an adapter's shared window read without changing staged measurements"
 	expect(actual.bodyJson).toBe(expected.bodyJson);
 });
 
+test("only a sync that allows a prompt lets harness scans read the keychain", async () => {
+	const seen: Array<boolean | undefined> = [];
+	const scan = vi.fn(async (opts: Parameters<HarnessAdapter["scan"]>[0]) => {
+		seen.push(opts.keychain);
+		return FAKE_CLAUDE_ADAPTER.scan(opts);
+	});
+	const scanWindows = vi.fn(
+		async (
+			options: Parameters<NonNullable<HarnessAdapter["scanWindows"]>>[0],
+		) => {
+			for (const opts of options) seen.push(opts.keychain);
+			return Promise.all(options.map((opts) => FAKE_CLAUDE_ADAPTER.scan(opts)));
+		},
+	);
+	const adaptersImpl = () => [
+		{ ...FAKE_CLAUDE_ADAPTER, scan },
+		{ ...FAKE_CLAUDE_ADAPTER, name: "windowed", scan, scanWindows },
+	];
+	await stageSync(deps({ adaptersImpl }));
+	expect(seen.length).toBeGreaterThan(0);
+	expect(seen.every((value) => value === undefined)).toBe(true);
+	seen.length = 0;
+	await stageSync(deps({ adaptersImpl, keychain: true }));
+	expect(seen.length).toBe(4);
+	expect(seen.every((value) => value === true)).toBe(true);
+});
+
 const FETCHED: SyncConfig = {
 	allowlist: { mcpServers: [], skills: [], subagents: [], slashCommands: [] },
 	publishCost: true,

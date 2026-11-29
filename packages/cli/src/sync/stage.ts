@@ -212,6 +212,12 @@ export type StageDeps = {
 	 * (a synchronous SQLite walk) stalls only its own row's updates.
 	 */
 	onEvent?: (event: StageEvent) => void;
+	/**
+	 * Only the interactive `sync` command sets this: harness scans may read the
+	 * OS keychain, which can show a system prompt. Auto-sync, the MCP preview
+	 * and tests never do.
+	 */
+	keychain?: boolean;
 };
 
 export function stageId(bodyJson: string): string {
@@ -224,6 +230,7 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 	const loadConfig = deps.loadConfigImpl ?? loadSyncConfig;
 	const adapters = deps.adaptersImpl ?? (() => HARNESS_ADAPTERS);
 	const windowDays = deps.windowDays ?? DEFAULT_WINDOW_DAYS;
+	const keychain = deps.keychain === true ? { keychain: true } : {};
 	const resolveProjectWorkspaceId =
 		deps.getProjectWorkspaceIdImpl ?? getProjectWorkspaceId;
 	const workspaceIds = new Map<string, string>();
@@ -449,10 +456,11 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 				`scan ${adapter.name} (recent and historical)`,
 			);
 			[reading.recent, reading.history] = await adapter.scanWindows([
-				{ sinceMs, publishWorkflow: false },
+				{ sinceMs, publishWorkflow: false, ...keychain },
 				{
 					sinceMs: daysSinceMs,
 					publishWorkflow: config.publishWorkflow,
+					...keychain,
 					onProgress: progress("recent usage and history"),
 				},
 			]);
@@ -470,6 +478,7 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 				reading.recent = await adapter.scan({
 					sinceMs,
 					publishWorkflow: false,
+					...keychain,
 					onProgress: progress("recent usage"),
 				});
 				scanDone(
@@ -482,6 +491,7 @@ export async function stageSync(deps: StageDeps): Promise<StagedSend> {
 			reading.history = await adapter.scan({
 				sinceMs: daysSinceMs,
 				publishWorkflow: config.publishWorkflow,
+				...keychain,
 				onProgress: progress("history"),
 			});
 			scanDone(

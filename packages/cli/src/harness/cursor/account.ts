@@ -2,28 +2,34 @@ import { createHash } from "node:crypto";
 import { trace, traceError, traceErrorCode } from "../../trace.js";
 import { asObj, asStr } from "../shared/aggregate.js";
 import { type Contribution, count, timestamp } from "./evidence.js";
+import {
+	decryptCursorToken,
+	ENCRYPTED_PREFIX,
+	type KeychainReader,
+} from "./keychain.js";
 import { globalDb } from "./local.js";
 
 export type Account = { scope: string; cookie: string };
 /**
  * A sign-in exists but cannot be used. `encrypted`: Cursor's
  * `cursor_auth_token_encryption_at_rest` gate stores the token as
- * `cursor-safe-storage:v1:` plus OS keychain ciphertext. `unreadable`: the
- * stored value is not a usable session token.
+ * `cursor-safe-storage:v1:` plus OS keychain ciphertext, and this sync may not
+ * open it. `keychain-denied` and `keychain-missing`: an interactive macOS sync
+ * asked the Keychain and got no password. `undecryptable`: the password did
+ * not open the payload. `unreadable`: the value is not a usable session token.
  */
-export type AccountProblem = { problem: "encrypted" | "unreadable" };
-/** The stored token of an encrypted-at-rest sign-in starts with this. */
-const ENCRYPTED_PREFIX = "cursor-safe-storage:";
+export type AccountProblem = {
+	problem:
+		| "encrypted"
+		| "keychain-denied"
+		| "keychain-missing"
+		| "undecryptable"
+		| "unreadable";
+};
 export const digest = (value: string) =>
 	createHash("sha256").update(value).digest("hex");
-/** Only the credential already stored in SQLite is unattended on every platform.
- * Keychain APIs may display an OS prompt, so this path deliberately never calls
- * them, and an encrypted token is reported rather than decrypted. Null means no
- * stored sign-in.
- */
-export async function existingAccount(
-	root: string,
-): Promise<Account | AccountProblem | null> {
+/** The raw `cursorAuth/accessToken` value, or null without a stored sign-in. */
+async function storedToken(root: string): Promise<string | null> {
 	let value: unknown;
 	let db: import("node:sqlite").DatabaseSync | undefined;
 	try {
@@ -38,11 +44,69 @@ export async function existingAccount(
 	} finally {
 		db?.close();
 	}
-	if (typeof value !== "string") return null;
-	const token = value.trim().replace(/^"|"$/g, "");
+	return typeof value === "string" ? value.trim().replace(/^"|"$/g, "") : null;
+}
+
+/** What an interactive macOS sync prints before the Keychain prompt can appear. */
+export const KEYCHAIN_NOTICE = [
+	"Cursor keeps your sign-in encrypted in the macOS Keychain.",
+	'To read your exact Cursor usage, aistack asks macOS for the "Cursor Safe Storage" key.',
+	"Choose Always Allow so the prompt does not come back on every sync.",
+	"If you deny it, Cursor tokens are estimated from message text.",
+	"The key and your sign-in stay in memory and go only to cursor.com.",
+].join("\n");
+
+/**
+ * The Keychain notice when this sync may prompt: macOS, and a Cursor folder
+ * whose sign-in is encrypted. Null everywhere else, Linux and Windows included.
+ */
+export async function keychainNotice(
+	roots: readonly string[],
+	platform: NodeJS.Platform = process.platform,
+): Promise<string | null> {
+	if (platform !== "darwin") return null;
+	for (const root of roots)
+		if ((await storedToken(root))?.startsWith(ENCRYPTED_PREFIX))
+			return KEYCHAIN_NOTICE;
+	return null;
+}
+
+/**
+ * The credential Cursor already stored in SQLite. A plain token needs nothing
+ * else. An encrypted one opens only with `keychain`, which an interactive sync
+ * passes on macOS: the Keychain read can show a system prompt, so unattended
+ * paths never pass it and report `encrypted`. The decrypted token stays in
+ * memory and goes only to Cursor's own API. Null means no stored sign-in.
+ */
+export async function existingAccount(
+	root: string,
+	options: { keychain?: KeychainReader } = {},
+): Promise<Account | AccountProblem | null> {
+	const stored = await storedToken(root);
+	if (stored === null) return null;
+	let token = stored;
 	if (token.startsWith(ENCRYPTED_PREFIX)) {
 		trace("cursor account · sign-in is encrypted at rest", "warn");
-		return { problem: "encrypted" };
+		const read = options.keychain ? await options.keychain() : undefined;
+		if (!read || ("failure" in read && read.failure === "unsupported"))
+			return { problem: "encrypted" };
+		if ("failure" in read) {
+			trace(`cursor account · keychain ${read.failure}`, "warn");
+			return {
+				problem:
+					read.failure === "missing" ? "keychain-missing" : "keychain-denied",
+			};
+		}
+		const opened = decryptCursorToken(token, read.password);
+		if (opened === null) {
+			trace(
+				"cursor account · keychain password did not open the sign-in",
+				"warn",
+			);
+			return { problem: "undecryptable" };
+		}
+		trace("cursor account · opened the encrypted sign-in");
+		token = opened.trim();
 	}
 	try {
 		const claims = asObj(

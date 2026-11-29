@@ -239,6 +239,12 @@ describe("the server gate", () => {
 		await runAutoSync(d);
 		expect(vi.mocked(d.stageImpl).mock.calls[0][0].trigger).toBe("auto");
 	});
+
+	test("the background run never lets a scan read the keychain", async () => {
+		const d = deps();
+		await runAutoSync(d);
+		expect(vi.mocked(d.stageImpl).mock.calls[0][0].keychain).toBeUndefined();
+	});
 });
 
 /**

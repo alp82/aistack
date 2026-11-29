@@ -623,6 +623,40 @@ it("names a missing Cursor sign-in and keeps the local reading complete", async 
 	expect((await scan(options)).stats.accountUsageMissing).toBeUndefined();
 });
 
+it("hands the Keychain reader to the account lookup only when the sync allows a prompt", async () => {
+	const lookup = vi.fn(async () => null);
+	options.accountImpl = lookup;
+	const keychainImpl = vi.fn(async () => ({ password: "pw" }));
+	options.keychainImpl = keychainImpl;
+	await scan(options);
+	expect(lookup).toHaveBeenLastCalledWith(options.root, {});
+	options.keychain = true;
+	await scan(options);
+	expect(lookup).toHaveBeenLastCalledWith(options.root, {
+		keychain: keychainImpl,
+	});
+	expect(keychainImpl).not.toHaveBeenCalled();
+});
+it.each([
+	["keychain-denied", "Keychain access to Cursor Safe Storage was denied"],
+	[
+		"keychain-missing",
+		"the Cursor Safe Storage item is missing from the Keychain",
+	],
+	["undecryptable", "the encrypted Cursor sign-in could not be decrypted"],
+] as const)(
+	"marks a %s reading partial with its reason",
+	async (problem, reason) => {
+		options.accountImpl = async () => ({ problem });
+		const reading = await scan(options);
+		expect(reading.scanComplete).toBe(false);
+		expect(reading.stats.accountUsageMissing).toEqual({
+			reason,
+			retained: true,
+		});
+	},
+);
+
 it("scopes partial-history in-memory enrichment to the current account", async () => {
 	local.complete = false;
 	options.accountImpl = async () => ({ scope: "account-a", cookie: "cookie" });

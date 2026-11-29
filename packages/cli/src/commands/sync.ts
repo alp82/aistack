@@ -21,6 +21,8 @@ import {
 } from "../autosync/optin.js";
 import { runAutoSync } from "../autosync/run.js";
 import { DEFAULT_FREQUENCY_HOURS, getSettings, getToken } from "../config.js";
+import { keychainNotice } from "../harness/cursor/account.js";
+import { discoverCursorRoots } from "../harness/cursor/roots.js";
 import { loadSyncConfig } from "../harness/shared/allowlist.js";
 import { createBoard } from "../sync/board.js";
 import { stageSync } from "../sync/stage.js";
@@ -199,6 +201,12 @@ export async function syncCommand(options: SyncOptions = {}): Promise<void> {
 	// a slow harness shows as one slow row instead of a frozen spinner. With
 	// tracing on the rows are not animated: the trace lines on stderr would
 	// interleave with the redraws.
+	// The one sync that may read the macOS Keychain. Say why before the system
+	// prompt can appear over the scan board; auto-sync never asks.
+	const notice = await discoverCursorRoots()
+		.then(({ homes }) => keychainNotice(homes))
+		.catch(() => null);
+	if (notice) p.log.info(notice);
 	p.log.step("Scanning local history");
 	const board = createBoard({
 		write: (text) => process.stdout.write(text),
@@ -211,6 +219,7 @@ export async function syncCommand(options: SyncOptions = {}): Promise<void> {
 			getTokenImpl: () => destinationToken,
 			loadConfigImpl: async () => destinationConfig,
 			onEvent: board.handle,
+			keychain: true,
 		});
 	} catch (e) {
 		traceError("sync scan", e);

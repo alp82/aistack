@@ -73,6 +73,14 @@ The list is stored in `~/.config/aistack/harness-homes.json`. A folder found thr
 
 Each folder keeps its own account lookup and cache. A chat that appears in two folders, for example after you copied a folder, counts once, from the copy with the most messages. A folder that can't be read marks the Cursor reading as partial, so previously published evidence is retained. Folder paths stay on this machine.
 
+#### Cursor token counts and the macOS Keychain
+
+Cursor's exact token counts come from your Cursor account's usage list on cursor.com. Sync signs in to it with the access token Cursor keeps in its `state.vscdb`, so you never sign in a second time. When that lookup fails, sync estimates tokens from message length and the gate says why, for example `account   Cursor usage not read: the usage request failed (HTTP 401)`. Sync also marks the reading partial, so days already published with exact counts keep them.
+
+Recent Cursor builds can store that token encrypted with a key from the system keychain. On macOS this is common. An interactive `npx @use-aistack/cli@latest sync` on a Mac then reads the key: it prints why first, and macOS asks whether `security` may use the "Cursor Safe Storage" item, and may ask for your login password. Choose Always Allow so the prompt does not come back on every sync. Sync decrypts the token the way Electron's safeStorage stores it (Chromium OSCrypt `v10`: AES-128-CBC with a key derived from the keychain password), keeps the key and the token in memory only, never on disk or in logs, and sends the token to cursor.com only.
+
+Auto-sync and every other non-interactive run never ask the keychain. On a Mac with an encrypted Cursor sign-in, those runs mark the Cursor reading partial, so the exact days an interactive sync published stay as they are. If you deny the prompt or the item is missing, sync falls back to the estimate and names the reason in the gate. On Linux and Windows, sync does not read the keychain: an encrypted Cursor sign-in is named in the gate and the reading is marked partial.
+
 #### Several accounts of one harness
 
 When a harness keeps more than one account folder on this machine (two Claude Code profiles, a second Codex home, a second Cursor data folder), sync also records how each day's usage splits across those accounts: sessions, tokens by type, and tokens per model for each account. Each account is a random ID created on this machine and kept in `~/.config/aistack/accounts.json`. Folder paths, account names and emails stay on this machine. The split is stored for the stack owner, and no page shows it. A harness with one account sends no split. Antigravity keeps every signed-in account in one shared folder, so it always counts as one account.
