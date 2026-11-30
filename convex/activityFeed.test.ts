@@ -456,6 +456,34 @@ describe('movement', () => {
 // ---------------------------------------------------------------------------
 
 describe('the band', () => {
+  test('shares a clock between requests until an event expires or the UTC day changes', async () => {
+    vi.useFakeTimers()
+    try {
+      const t = convexTest(schema, modules)
+      const midnight = Date.UTC(2026, 10, 30)
+      vi.setSystemTime(midnight + HOUR)
+      const stack = await seedStack(t)
+      const hidden = await seedStack(t, { isLowQuality: true })
+      await emit(t, hidden, midnight + HOUR + MINUTE - DAY, syncEvent({}))
+      await emit(t, stack, midnight + HOUR - DAY, syncEvent({}))
+      await emit(t, stack, midnight + 2 * HOUR - 30 * DAY, syncEvent({}))
+      for (const [now, expected] of [
+        [midnight + HOUR, midnight],
+        [midnight + HOUR + 1, midnight + HOUR + 1],
+        [midnight + 2 * HOUR, midnight + HOUR + 1],
+        [midnight + 2 * HOUR + 1, midnight + 2 * HOUR + 1],
+        [midnight + DAY, midnight + DAY],
+      ]) {
+        vi.setSystemTime(now)
+        const asOf = await t.query(api.activityFeed.bandClock, {})
+        expect(asOf).toBe(expected)
+        expect(await t.query(api.activityFeed.band, { asOf })).toEqual(await t.query(api.activityFeed.band, {}))
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('does not load a stack entire measured history for its 30-day totals or prior reading', async () => {
     const t = convexTest(schema, modules)
     const stackId = await seedStack(t)

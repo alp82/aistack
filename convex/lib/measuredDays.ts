@@ -31,6 +31,7 @@ import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import type { MeasuredDayWire, MeasuredPayload, WorkflowWire } from '../schema'
 import type { Pricer } from '@aistack/pricing'
+import { countDayChange, applyModelCountChanges } from './measuredModelCounts'
 import { mergeMeasuredDay } from './partialMeasuredDay'
 import { repriceSnapshot } from './reprice'
 import { sourceOrder, visibleSources } from './sources'
@@ -485,6 +486,7 @@ export async function storeMeasuredDays(
   checkMeasuredDays(args.wire)
   let replaced = 0
   let inserted = 0
+  const modelChanges = new Map<string, number>()
   let writeBytes = 0
   for (const incoming of args.wire.days) {
     const existing = await findMeasuredDay(ctx, args.stackId, args.machine, incoming.date)
@@ -493,7 +495,9 @@ export async function storeMeasuredDays(
       // alongside the stored usage identity without loading the sidecar.
       const workflowHash = dayFingerprint(incoming)
       const usageHash = existing.usageFingerprint ?? existing.fingerprint
+      if (!existing.modelIdsCounted) countDayChange(modelChanges, null, existing)
       const patch = {
+        modelIdsCounted: true as const,
         workflow: incoming.workflow,
         fingerprint: `${usageHash}:${workflowHash}`,
         readingFingerprint: undefined,
@@ -554,7 +558,9 @@ export async function storeMeasuredDays(
       : usage
     const fingerprint = dayFingerprint(content)
     const readingFingerprint = dayFingerprint(incoming)
+    countDayChange(modelChanges, existing, content)
     const doc = {
+      modelIdsCounted: true as const,
       stackId: args.stackId,
       ...(args.machine === undefined ? {} : { machine: args.machine }),
       date: day.date,
@@ -587,6 +593,7 @@ export async function storeMeasuredDays(
       inserted++
     }
   }
+  writeBytes += await applyModelCountChanges(ctx, modelChanges)
   return { replaced, inserted, writeBytes }
 }
 

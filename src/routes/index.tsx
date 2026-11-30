@@ -1,3 +1,4 @@
+import { loadActivityBand, useActivityBand } from "@/features/activity/band";
 import { convexQuery } from "@convex-dev/react-query";
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -39,9 +40,7 @@ export const Route = createFileRoute("/")({
 			context.queryClient.ensureQueryData(
 				convexQuery(api.stacks.listPublic, {}),
 			),
-			context.queryClient.ensureQueryData(
-				convexQuery(api.activityFeed.band, {}),
-			),
+			loadActivityBand(context.queryClient),
 		]);
 		return { stacks, band };
 	},
@@ -67,7 +66,7 @@ function IndexRoute() {
 	const stacks = (useQuery(api.stacks.listPublic) ??
 		loadedStacks) as LandingStackPreview[];
 	const me = useQuery(api.creators.getMe);
-	const band = useQuery(api.activityFeed.band, {}) ?? loadedBand;
+	const band = useActivityBand(loadedBand);
 
 	return (
 		<>

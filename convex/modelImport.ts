@@ -61,65 +61,20 @@ const IconBackfillV = v.object({ modelSlug: v.string(), iconUrl: v.string() })
 const WindowBackfillV = v.object({ modelSlug: v.string(), contextWindow: v.number() })
 
 const LOG_KEEP = 500
-const MEASURED_PAGE_SIZE = 32
-const MEASURED_PAGE_BYTES = 512 * 1024
-
 type RunResult = { periods: number; models: number; source: string }
 
-/** Every measured id with tokens > 0 on a day (never inventory). */
-export function measuredIdsWithTokens(
-  days: ReadonlyArray<{
-    usage?: { harnesses: Array<{ models: Array<{ model: string; tokens: Record<string, unknown> }> }> }
-  }>
-): string[] {
-  const ids = new Set<string>()
-  for (const day of days) {
-    for (const h of day.usage?.harnesses ?? []) {
-      for (const m of h.models) {
-        const t = m.tokens as { input: number; output: number; cacheWrite: number; cacheRead: number }
-        if (t.input + t.output + t.cacheWrite + t.cacheRead > 0) ids.add(m.model)
-      }
-    }
-  }
-  return [...ids].sort()
-}
-
-/** The catalog and the periods. Both stay small, so one read holds them. */
+/** The import reads one count per distinct observed model, alongside the catalog. */
 export const readState = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const [models, prices] = await Promise.all([
+    const [models, prices, counts, pending] = await Promise.all([
       ctx.db.query('models').collect(),
       ctx.db.query('modelPrices').collect(),
+      ctx.db.query('measuredModelCounts').collect(),
+      ctx.db.query('measuredDays').withIndex('by_modelIdsCounted', (q) => q.eq('modelIdsCounted', undefined)).first(),
     ])
-    return { models, prices }
-  },
-})
-
-/**
- * One page of the measured ids. Each row includes its full workflow payload.
- * Bound the prefetch by row count and let large days end the page early.
- */
-export const measuredIdsPage = internalQuery({
-  args: { cursor: v.union(v.string(), v.null()) },
-  returns: v.object({
-    ids: v.array(v.string()),
-    cursor: v.string(),
-    isDone: v.boolean(),
-  }),
-  handler: async (ctx, args) => {
-    const page = await ctx.db
-      .query('measuredDays')
-      .paginate({
-        cursor: args.cursor,
-        numItems: MEASURED_PAGE_SIZE,
-        maximumBytesRead: MEASURED_PAGE_BYTES,
-      })
-    return {
-      ids: measuredIdsWithTokens(page.page),
-      cursor: page.continueCursor,
-      isDone: page.isDone,
-    }
+    if (pending) throw new Error('Run migrations/20261130_measured_model_counts:run before importing models')
+    return { models, prices, measuredIds: counts.map((row) => row.model).sort() }
   },
 })
 
@@ -293,21 +248,12 @@ export const run = internalAction({
     try {
       const { dataset, source } = await fetchDataset()
       const state = await ctx.runQuery(internal.modelImport.readState, {})
-      const measuredIds = new Set<string>()
-      let cursor: string | null = null
-      for (;;) {
-        const page: { ids: string[]; cursor: string; isDone: boolean } =
-          await ctx.runQuery(internal.modelImport.measuredIdsPage, { cursor })
-        for (const id of page.ids) measuredIds.add(id)
-        if (page.isDone) break
-        cursor = page.cursor
-      }
       const plan = planImport({
         catalog: catalogFrom(state.models, state.prices),
         models: state.models,
         prices: state.prices,
         dataset,
-        measuredIds: [...measuredIds].sort(),
+        measuredIds: state.measuredIds,
         source,
         now,
       })

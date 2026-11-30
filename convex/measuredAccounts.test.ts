@@ -185,6 +185,7 @@ describe('an older CLI that sends no account split', () => {
 
     const [row] = await storedDays(t)
     expect(shape(row)).toEqual({
+      modelIdsCounted: true,
       machine: 'laptop',
       date: DATE,
       capturedAt: NOW - 1_000,

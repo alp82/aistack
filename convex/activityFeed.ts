@@ -199,7 +199,7 @@ async function visibleStack(
  */
 async function scanFeed(
   ctx: QueryCtx,
-  opts: { limit: number; since?: number; type?: EventTypeValue }
+  opts: { limit: number; since?: number; type?: EventTypeValue; deltaLimit?: number }
 ): Promise<{ rows: ScanRow[]; hasMore: boolean }> {
   const cache = new Map<string, VisibleStack | null>()
   const rows: ScanRow[] = []
@@ -248,7 +248,7 @@ async function scanFeed(
           deltaTokens: null,
           firstReading: false,
         })
-        if (tokens !== null) {
+        if (tokens !== null && rows.length <= (opts.deltaLimit ?? opts.limit)) {
           pending.set(key, { index: rows.length - 1, tokens })
         }
       }
@@ -449,6 +449,35 @@ async function usageFor(
   }
 }
 
+// Midnight changes the chart buckets. An event leaves either inclusive
+// rolling window on the first millisecond after its expiry. Between those
+// boundaries the cached band only depends on writes to the rows it read.
+export const bandClock = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const now = Date.now()
+    let asOf = dayStart(now)
+    const visible = new Map<string, VisibleStack | null>()
+    for (const duration of [BAND_WINDOW_MS, WATERMARK_DAYS * DAY_MS]) {
+      const expired = ctx.db.query('activityEvents')
+        .withIndex('by_createdAt', (q) => q.gte('createdAt', asOf - duration).lt('createdAt', now - duration))
+        .order('desc')
+      let examined = 0
+      for await (const event of expired) {
+        // A long stretch of hidden events falls back to the ordinary live
+        // clock without disclosing their timestamps or scanning the whole day.
+        if (++examined > 32) return now
+        if (await visibleStack(ctx, visible, event.stackId)) {
+          asOf = Math.floor(event.createdAt + duration) + 1
+          break
+        }
+      }
+    }
+    return asOf
+  },
+})
+
 /**
  * The band that opens the landing page and `/activity` (#84 E1, #96 F).
  *
@@ -462,13 +491,14 @@ async function usageFor(
  * carries when read-time aggregation has to become a rollup.
  */
 export const band = query({
-  args: {},
+  args: { asOf: v.optional(v.number()) },
   returns: Band,
-  handler: async (ctx) => {
-    const now = Date.now()
+  handler: async (ctx, { asOf }) => {
+    const now = asOf ?? Date.now()
     const windowStart = now - BAND_WINDOW_MS
     const { rows } = await scanFeed(ctx, {
       limit: MAX_ROWS,
+      deltaLimit: BAND_ROWS,
       since: now - WATERMARK_DAYS * DAY_MS,
     })
 

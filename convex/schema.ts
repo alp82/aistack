@@ -1413,7 +1413,11 @@ export default defineSchema({
   // every day a machine ever published.
   //
   // It absorbed the retired `measuredWorkflowDays` table (20260828, ADR-0010).
+  measuredModelCounts: defineTable({ model: v.string(), days: v.number() })
+    .index('by_model', ['model']),
+
   measuredDays: defineTable({
+    modelIdsCounted: v.optional(v.literal(true)),
     stackId: v.id('stacks'),
     /** The publishing token's name (the CLI token's name, see convex/lib/sources.ts). */
     machine: v.optional(v.string()),
@@ -1442,6 +1446,7 @@ export default defineSchema({
     usage: v.optional(UsageDay),
     workflow: v.optional(WorkflowDay),
   })
+    .index('by_modelIdsCounted', ['modelIdsCounted'])
     .index('by_stack', ['stackId'])
     .index('by_stack_machine_date', ['stackId', 'machine', 'date'])
     .index('by_stack_date', ['stackId', 'date']),

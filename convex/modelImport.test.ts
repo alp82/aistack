@@ -4,7 +4,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { ADMIN_EMAILS } from './lib/admin'
 import { LITELLM_URL, MODELS_DEV_URL } from './lib/modelImport'
-import { measuredIdsWithTokens } from './modelImport'
+import { storeMeasuredDays } from './lib/measuredDays'
+import { measuredIdsWithTokens } from './lib/measuredModelCounts'
 import schema from './schema'
 
 const modules = import.meta.glob('./**/*.{js,ts}')
@@ -30,7 +31,10 @@ function stubFetch(pages: Record<string, unknown | { status: number }>) {
   return calls
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 const MODELS_DEV = {
   anthropic: {
@@ -216,6 +220,7 @@ describe('modelImport (#337)', () => {
         ]),
       })
     })
+    await t.mutation(internal.migrations['20261130_measured_model_counts'].run, {})
     stubFetch({
       [MODELS_DEV_URL]: {
         ...MODELS_DEV,
@@ -442,7 +447,7 @@ describe('a growing measured table', () => {
         await ctx.db.insert('measuredDays', {
           stackId,
           machine: 'm',
-          date: `2026-01-${String(i).padStart(3, '0')}`,
+          date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
           capturedAt: 1,
           receivedAt: 1,
           aggregateVersion: 'measured-days/v1',
@@ -469,36 +474,46 @@ describe('a growing measured table', () => {
     })
   }
 
-  test('reads the days in pages, so a large table cannot time the import out', async () => {
+  test('counts historical days in bounded transactions and reads only compact counts after backfill', async () => {
     const t = convexTest(schema, modules)
-    await seedDays(t, 250, 'gpt-6.1-sol')
-    const first = await t.query(internal.modelImport.measuredIdsPage, { cursor: null })
-    expect(first.isDone).toBe(false)
-
-    stubFetch({ [MODELS_DEV_URL]: NEW_MODEL })
-    const result = await t.action(internal.modelImport.run, {})
-    expect(result.models).toBeGreaterThan(0)
-    await t.run(async (ctx) => {
-      const row = await ctx.db
-        .query('models')
-        .withIndex('by_slug', (q) => q.eq('slug', 'gpt-6.1-sol'))
-        .first()
-      expect(row).not.toBeNull()
-    })
+    vi.useFakeTimers()
+    await seedDays(t, 12, 'gpt-6.1-sol')
+    const backfill = internal.migrations['20261130_measured_model_counts'].run
+    expect(await t.mutation(backfill, {})).toBe(8)
+    await expect(t.query(internal.modelImport.readState, {})).rejects.toThrow('before importing')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await t.mutation(backfill, {})).toBe(0)
+    const state = await t.query(internal.modelImport.readState, {})
+    expect(state.measuredIds.sort()).toEqual(['gpt-5.6-sol', 'gpt-6.1-sol'])
+    expect(await t.run(async ctx => (await ctx.db.query('measuredModelCounts').collect())
+      .map(({ model, days }) => [model, days]).sort())).toEqual([['gpt-5.6-sol', 11], ['gpt-6.1-sol', 1]])
   })
 
-  test('ends a page early when large days reach the read budget and resumes after it', async () => {
+  test('a replacement sync counts its final model set once, including across the backfill', async () => {
     const t = convexTest(schema, modules)
-    const projectKeys = Array.from({ length: 1_000 }, (_, i) => String(i).padStart(22, '0'))
-    await seedDays(t, 28, 'gpt-6.1-sol', projectKeys)
-
-    const first = await t.query(internal.modelImport.measuredIdsPage, { cursor: null })
-    expect(first.isDone).toBe(false)
-    expect(first.ids).toEqual(['gpt-5.6-sol'])
-
-    const next = await t.query(internal.modelImport.measuredIdsPage, { cursor: first.cursor })
-    expect(next.ids).toEqual(['gpt-5.6-sol', 'gpt-6.1-sol'])
-    expect(next.isDone).toBe(true)
+    await seedDays(t, 2, 'gpt-5.6-sol')
+    const sync = async (clear: boolean) => t.run(async ctx => {
+      const day = await ctx.db.query('measuredDays').order('asc').first()
+      if (!day?.usage) throw new Error('Expected a seeded usage day')
+      const reading = clear ? { date: day.date, clearedHarnesses: ['codex'] } : {
+        date: day.date,
+        usage: { harnesses: day.usage.harnesses.map(h => ({
+          ...h, models: h.models.map(m => ({ ...m, model: 'replacement' })),
+        })) },
+      }
+      await storeMeasuredDays(ctx, {
+        stackId: day.stackId, machine: day.machine, receivedAt: 2, capturedAt: 2, cliVersion: undefined,
+        wire: { aggregateVersion: 'measured-days/v1', days: [reading] },
+      })
+    })
+    await sync(false)
+    await t.mutation(internal.migrations['20261130_measured_model_counts'].run, {})
+    await sync(false)
+    const counts = () => t.run(async ctx => (await ctx.db.query('measuredModelCounts').collect())
+      .map(({model, days}) => [model, days]).sort())
+    expect(await counts()).toEqual([['gpt-5.6-sol', 1], ['replacement', 1]])
+    await sync(true)
+    expect(await counts()).toEqual([['gpt-5.6-sol', 1]])
   })
 
   test("a model's first rate also prices the days measured before the run", async () => {

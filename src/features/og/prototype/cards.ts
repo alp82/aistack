@@ -116,6 +116,11 @@ function topTools(
 		.map((c) => c.icon);
 }
 
+async function loadBand(convex: ConvexHttpClient) {
+	const asOf = await convex.query(api.activityFeed.bandClock, {});
+	return convex.query(api.activityFeed.band, { asOf });
+}
+
 export async function loadCard(
 	convex: ConvexHttpClient,
 	key: CardKey,
@@ -124,7 +129,7 @@ export async function loadCard(
 	switch (key) {
 		case "home": {
 			const [band, stacks] = await Promise.all([
-				convex.query(api.activityFeed.band, {}),
+				loadBand(convex),
 				convex.query(api.stacks.listPublic, {}),
 			]);
 			return {
@@ -220,7 +225,7 @@ export async function loadCard(
 			};
 		}
 		case "activity": {
-			const band = await convex.query(api.activityFeed.band, {});
+			const band = await loadBand(convex);
 			return {
 				key,
 				path: "/activity",

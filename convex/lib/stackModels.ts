@@ -1,8 +1,8 @@
-import { inDateRange, rangeDates, type UsageDay } from '@aistack/workflow-rules'
+import { rangeDates, type UsageDay } from '@aistack/workflow-rules'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { readUsageWindow, type UsageRow } from '../measured'
-import { measuredDaysForStack } from './measuredDays'
+import { measuredDaysForStackInRange } from './measuredDays'
 import { type ModelCatalog, findInCatalog, loadModelCatalog } from './modelCatalog'
 
 /**
@@ -105,8 +105,8 @@ async function measuredModelsOf(
   now: number
 ): Promise<MeasuredModelInput[]> {
   const window = rangeDates('30d', now)
-  const rows: UsageRow[] = (await measuredDaysForStack(ctx, stack._id))
-    .filter((row) => row.usage !== undefined && inDateRange(row.date, window))
+  const rows: UsageRow[] = (await measuredDaysForStackInRange(ctx, stack._id, window))
+    .filter((row) => row.usage !== undefined)
     .map((row) => ({ date: row.date, usage: row.usage as UsageDay }))
   // Shares do not depend on cost, so the fold skips the pricing pass.
   const folded = readUsageWindow(rows, catalog, false)

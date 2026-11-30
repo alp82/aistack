@@ -1,3 +1,4 @@
+import { loadActivityBand, useActivityBand } from "@/features/activity/band";
 import { convexQuery } from "@convex-dev/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -21,9 +22,7 @@ export const Route = createFileRoute("/activity")({
 	component: Activity,
 	loader: async ({ context }) => {
 		const [band, stream] = await Promise.all([
-			context.queryClient.ensureQueryData(
-				convexQuery(api.activityFeed.band, {}),
-			),
+			loadActivityBand(context.queryClient),
 			context.queryClient.ensureQueryData(
 				convexQuery(api.activityFeed.stream, {}),
 			),
@@ -47,7 +46,7 @@ function Activity() {
 	const [filter, setFilter] = useState<FeedFilter>("all");
 	const [limit, setLimit] = useState<number | undefined>(undefined);
 
-	const band = useQuery(api.activityFeed.band, {}) ?? loadedBand;
+	const band = useActivityBand(loadedBand);
 	const live = useQuery(api.activityFeed.stream, {
 		...(limit === undefined ? {} : { limit }),
 		...(filter === "all" ? {} : { type: filter }),

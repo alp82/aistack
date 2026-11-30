@@ -54,6 +54,7 @@ import type * as lib_leaderboardRollup from "../lib/leaderboardRollup.js";
 import type * as lib_machineOrdinals from "../lib/machineOrdinals.js";
 import type * as lib_mailer from "../lib/mailer.js";
 import type * as lib_measuredDays from "../lib/measuredDays.js";
+import type * as lib_measuredModelCounts from "../lib/measuredModelCounts.js";
 import type * as lib_modelCatalog from "../lib/modelCatalog.js";
 import type * as lib_modelImport from "../lib/modelImport.js";
 import type * as lib_modelLookup from "../lib/modelLookup.js";
@@ -88,6 +89,7 @@ import type * as migrations_20260831_stacks_always_public from "../migrations/20
 import type * as migrations_20260908_model_display_names from "../migrations/20260908_model_display_names.js";
 import type * as migrations_20260910_grok_build_model from "../migrations/20260910_grok_build_model.js";
 import type * as migrations_20261002_leaderboard_rollups from "../migrations/20261002_leaderboard_rollups.js";
+import type * as migrations_20261130_measured_model_counts from "../migrations/20261130_measured_model_counts.js";
 import type * as migrations__archived_migrateBlockToReference from "../migrations/_archived/migrateBlockToReference.js";
 import type * as migrations__archived_migrateNotesToDescription from "../migrations/_archived/migrateNotesToDescription.js";
 import type * as migrations__archived_migrateStackDescriptions from "../migrations/_archived/migrateStackDescriptions.js";
@@ -171,6 +173,7 @@ declare const fullApi: ApiFromModules<{
   "lib/machineOrdinals": typeof lib_machineOrdinals;
   "lib/mailer": typeof lib_mailer;
   "lib/measuredDays": typeof lib_measuredDays;
+  "lib/measuredModelCounts": typeof lib_measuredModelCounts;
   "lib/modelCatalog": typeof lib_modelCatalog;
   "lib/modelImport": typeof lib_modelImport;
   "lib/modelLookup": typeof lib_modelLookup;
@@ -205,6 +208,7 @@ declare const fullApi: ApiFromModules<{
   "migrations/20260908_model_display_names": typeof migrations_20260908_model_display_names;
   "migrations/20260910_grok_build_model": typeof migrations_20260910_grok_build_model;
   "migrations/20261002_leaderboard_rollups": typeof migrations_20261002_leaderboard_rollups;
+  "migrations/20261130_measured_model_counts": typeof migrations_20261130_measured_model_counts;
   "migrations/_archived/migrateBlockToReference": typeof migrations__archived_migrateBlockToReference;
   "migrations/_archived/migrateNotesToDescription": typeof migrations__archived_migrateNotesToDescription;
   "migrations/_archived/migrateStackDescriptions": typeof migrations__archived_migrateStackDescriptions;
