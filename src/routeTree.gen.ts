@@ -9,137 +9,67 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as ToolsRouteImport } from './routes/tools'
-import { Route as TestRouteImport } from './routes/test'
-import { Route as SyncRouteImport } from './routes/sync'
-import { Route as SubscribeRouteImport } from './routes/subscribe'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as SigninCreateRouteImport } from './routes/signin-create'
-import { Route as SigninRouteImport } from './routes/signin'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as LeaderboardRouteImport } from './routes/leaderboard'
-import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
-import { Route as DiscordRouteImport } from './routes/discord'
-import { Route as AuthCallbackRouteImport } from './routes/auth-callback'
-import { Route as AdminRouteImport } from './routes/admin'
-import { Route as ActivityRouteImport } from './routes/activity'
-import { Route as AboutRouteImport } from './routes/about'
-import { Route as CreatorRouteImport } from './routes/$creator'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as StacksIndexRouteImport } from './routes/stacks.index'
-import { Route as NewsIndexRouteImport } from './routes/news.index'
-import { Route as WaitlistLookupIdRouteImport } from './routes/waitlist.$lookupId'
-import { Route as ToolsNewRouteImport } from './routes/tools_.new'
-import { Route as StacksNewRouteImport } from './routes/stacks.new'
-import { Route as StacksSlugRouteImport } from './routes/stacks.$slug'
-import { Route as SettingsTokenEfficiencyRouteImport } from './routes/settings.token-efficiency'
-import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
-import { Route as SettingsAnalyticsRouteImport } from './routes/settings.analytics'
-import { Route as PrototypeSyncEntryRouteImport } from './routes/prototype.sync-entry'
-import { Route as PrototypeSyncDiscoveryRouteImport } from './routes/prototype.sync-discovery'
-import { Route as PrototypeStatsMobileRouteImport } from './routes/prototype.stats-mobile'
-import { Route as PrototypeStatsBlocksRouteImport } from './routes/prototype.stats-blocks'
-import { Route as PrototypeOgImagesRouteImport } from './routes/prototype.og-images'
-import { Route as PrototypeDiscordRepliesRouteImport } from './routes/prototype.discord-replies'
-import { Route as PrototypeDiscordCommandFlowRouteImport } from './routes/prototype.discord-command-flow'
-import { Route as NewsSlugRouteImport } from './routes/news.$slug'
-import { Route as LinkDiscordRouteImport } from './routes/link.discord'
-import { Route as EmailPreferencesRouteImport } from './routes/email.preferences'
-import { Route as CliAuthRouteImport } from './routes/cli.auth'
-import { Route as AssetsSplatRouteImport } from './routes/assets.$'
-import { Route as ApiSyncConfigRouteImport } from './routes/api.sync-config'
-import { Route as ApiPricesRouteImport } from './routes/api.prices'
+import { Route as CreatorRouteImport } from './routes/$creator'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as ActivityRouteImport } from './routes/activity'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AuthCallbackRouteImport } from './routes/auth-callback'
+import { Route as DiscordRouteImport } from './routes/discord'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as LeaderboardRouteImport } from './routes/leaderboard'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SigninRouteImport } from './routes/signin'
+import { Route as SigninCreateRouteImport } from './routes/signin-create'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as SubscribeRouteImport } from './routes/subscribe'
+import { Route as SyncRouteImport } from './routes/sync'
+import { Route as TestRouteImport } from './routes/test'
+import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as AdminIconsRouteImport } from './routes/admin_.icons'
-import { Route as StacksSlugEditRouteImport } from './routes/stacks.$slug_.edit'
-import { Route as StacksSlugChangesRouteImport } from './routes/stacks.$slug_.changes'
-import { Route as NewsTopicsSlugRouteImport } from './routes/news.topics.$slug'
-import { Route as ApiStacksSlugRouteImport } from './routes/api.stacks.$slug'
-import { Route as ApiIconsFromUrlRouteImport } from './routes/api.icons.from-url'
-import { Route as ApiDiscordRenderRouteImport } from './routes/api.discord.render'
-import { Route as ApiCliSyncManifestRouteImport } from './routes/api.cli.sync-manifest'
-import { Route as ApiCliSyncRouteImport } from './routes/api.cli.sync'
-import { Route as ApiCliStacksRouteImport } from './routes/api.cli.stacks'
-import { Route as ApiCliAutoSyncRouteImport } from './routes/api.cli.auto-sync'
+import { Route as ApiPricesRouteImport } from './routes/api.prices'
+import { Route as ApiSyncConfigRouteImport } from './routes/api.sync-config'
+import { Route as AssetsSplatRouteImport } from './routes/assets.$'
+import { Route as CliAuthRouteImport } from './routes/cli.auth'
+import { Route as EmailPreferencesRouteImport } from './routes/email.preferences'
+import { Route as LinkDiscordRouteImport } from './routes/link.discord'
+import { Route as NewsIndexRouteImport } from './routes/news.index'
+import { Route as NewsSlugRouteImport } from './routes/news.$slug'
+import { Route as PrototypeDiscordCommandFlowRouteImport } from './routes/prototype.discord-command-flow'
+import { Route as PrototypeDiscordRepliesRouteImport } from './routes/prototype.discord-replies'
+import { Route as PrototypeOgImagesRouteImport } from './routes/prototype.og-images'
+import { Route as PrototypeStatsBlocksRouteImport } from './routes/prototype.stats-blocks'
+import { Route as PrototypeStatsMobileRouteImport } from './routes/prototype.stats-mobile'
+import { Route as PrototypeSyncDiscoveryRouteImport } from './routes/prototype.sync-discovery'
+import { Route as PrototypeSyncEntryRouteImport } from './routes/prototype.sync-entry'
+import { Route as SettingsAnalyticsRouteImport } from './routes/settings.analytics'
+import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
+import { Route as SettingsTokenEfficiencyRouteImport } from './routes/settings.token-efficiency'
+import { Route as StacksIndexRouteImport } from './routes/stacks.index'
+import { Route as StacksSlugRouteImport } from './routes/stacks.$slug'
+import { Route as StacksNewRouteImport } from './routes/stacks.new'
+import { Route as ToolsNewRouteImport } from './routes/tools_.new'
+import { Route as WaitlistLookupIdRouteImport } from './routes/waitlist.$lookupId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
-import { Route as ApiOgStackSlugRouteImport } from './routes/api.og.stack.$slug'
-import { Route as ApiOgPrototypeCardRouteImport } from './routes/api.og.prototype.$card'
-import { Route as ApiCliStacksCollectRouteImport } from './routes/api.cli.stacks.collect'
-import { Route as ApiCliAuthStartRouteImport } from './routes/api.cli.auth.start'
+import { Route as ApiCliAutoSyncRouteImport } from './routes/api.cli.auto-sync'
+import { Route as ApiCliStacksRouteImport } from './routes/api.cli.stacks'
+import { Route as ApiCliSyncRouteImport } from './routes/api.cli.sync'
+import { Route as ApiCliSyncManifestRouteImport } from './routes/api.cli.sync-manifest'
+import { Route as ApiDiscordRenderRouteImport } from './routes/api.discord.render'
+import { Route as ApiIconsFromUrlRouteImport } from './routes/api.icons.from-url'
+import { Route as ApiStacksSlugRouteImport } from './routes/api.stacks.$slug'
+import { Route as NewsTopicsSlugRouteImport } from './routes/news.topics.$slug'
+import { Route as StacksSlugChangesRouteImport } from './routes/stacks.$slug_.changes'
+import { Route as StacksSlugEditRouteImport } from './routes/stacks.$slug_.edit'
 import { Route as ApiCliAuthPollRouteImport } from './routes/api.cli.auth.poll'
+import { Route as ApiCliAuthStartRouteImport } from './routes/api.cli.auth.start'
+import { Route as ApiCliStacksCollectRouteImport } from './routes/api.cli.stacks.collect'
+import { Route as ApiOgPrototypeCardRouteImport } from './routes/api.og.prototype.$card'
+import { Route as ApiOgStackSlugRouteImport } from './routes/api.og.stack.$slug'
 
-const ToolsRoute = ToolsRouteImport.update({
-  id: '/tools',
-  path: '/tools',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestRoute = TestRouteImport.update({
-  id: '/test',
-  path: '/test',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SyncRoute = SyncRouteImport.update({
-  id: '/sync',
-  path: '/sync',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SubscribeRoute = SubscribeRouteImport.update({
-  id: '/subscribe',
-  path: '/subscribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SigninCreateRoute = SigninCreateRouteImport.update({
-  id: '/signin-create',
-  path: '/signin-create',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SigninRoute = SigninRouteImport.update({
-  id: '/signin',
-  path: '/signin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LeaderboardRoute = LeaderboardRouteImport.update({
-  id: '/leaderboard',
-  path: '/leaderboard',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
-  id: '/forgot-password',
-  path: '/forgot-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DiscordRoute = DiscordRouteImport.update({
-  id: '/discord',
-  path: '/discord',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthCallbackRoute = AuthCallbackRouteImport.update({
-  id: '/auth-callback',
-  path: '/auth-callback',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminRoute = AdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ActivityRoute = ActivityRouteImport.update({
-  id: '/activity',
-  path: '/activity',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AboutRoute = AboutRouteImport.update({
-  id: '/about',
-  path: '/about',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -147,14 +77,114 @@ const CreatorRoute = CreatorRouteImport.update({
   path: '/$creator',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
-const StacksIndexRoute = StacksIndexRouteImport.update({
-  id: '/stacks/',
-  path: '/stacks/',
+const ActivityRoute = ActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth-callback',
+  path: '/auth-callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiscordRoute = DiscordRouteImport.update({
+  id: '/discord',
+  path: '/discord',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LeaderboardRoute = LeaderboardRouteImport.update({
+  id: '/leaderboard',
+  path: '/leaderboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SigninRoute = SigninRouteImport.update({
+  id: '/signin',
+  path: '/signin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SigninCreateRoute = SigninCreateRouteImport.update({
+  id: '/signin-create',
+  path: '/signin-create',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SubscribeRoute = SubscribeRouteImport.update({
+  id: '/subscribe',
+  path: '/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SyncRoute = SyncRouteImport.update({
+  id: '/sync',
+  path: '/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestRoute = TestRouteImport.update({
+  id: '/test',
+  path: '/test',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ToolsRoute = ToolsRouteImport.update({
+  id: '/tools',
+  path: '/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminIconsRoute = AdminIconsRouteImport.update({
+  id: '/admin_/icons',
+  path: '/admin/icons',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPricesRoute = ApiPricesRouteImport.update({
+  id: '/api/prices',
+  path: '/api/prices',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSyncConfigRoute = ApiSyncConfigRouteImport.update({
+  id: '/api/sync-config',
+  path: '/api/sync-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AssetsSplatRoute = AssetsSplatRouteImport.update({
+  id: '/assets/$',
+  path: '/assets/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CliAuthRoute = CliAuthRouteImport.update({
+  id: '/cli/auth',
+  path: '/cli/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmailPreferencesRoute = EmailPreferencesRouteImport.update({
+  id: '/email/preferences',
+  path: '/email/preferences',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LinkDiscordRoute = LinkDiscordRouteImport.update({
+  id: '/link/discord',
+  path: '/link/discord',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NewsIndexRoute = NewsIndexRouteImport.update({
@@ -162,69 +192,9 @@ const NewsIndexRoute = NewsIndexRouteImport.update({
   path: '/news/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WaitlistLookupIdRoute = WaitlistLookupIdRouteImport.update({
-  id: '/waitlist/$lookupId',
-  path: '/waitlist/$lookupId',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ToolsNewRoute = ToolsNewRouteImport.update({
-  id: '/tools_/new',
-  path: '/tools/new',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StacksNewRoute = StacksNewRouteImport.update({
-  id: '/stacks/new',
-  path: '/stacks/new',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StacksSlugRoute = StacksSlugRouteImport.update({
-  id: '/stacks/$slug',
-  path: '/stacks/$slug',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsTokenEfficiencyRoute = SettingsTokenEfficiencyRouteImport.update({
-  id: '/settings/token-efficiency',
-  path: '/settings/token-efficiency',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsMachinesRoute = SettingsMachinesRouteImport.update({
-  id: '/settings/machines',
-  path: '/settings/machines',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsAnalyticsRoute = SettingsAnalyticsRouteImport.update({
-  id: '/settings/analytics',
-  path: '/settings/analytics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeSyncEntryRoute = PrototypeSyncEntryRouteImport.update({
-  id: '/prototype/sync-entry',
-  path: '/prototype/sync-entry',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeSyncDiscoveryRoute = PrototypeSyncDiscoveryRouteImport.update({
-  id: '/prototype/sync-discovery',
-  path: '/prototype/sync-discovery',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeStatsMobileRoute = PrototypeStatsMobileRouteImport.update({
-  id: '/prototype/stats-mobile',
-  path: '/prototype/stats-mobile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeStatsBlocksRoute = PrototypeStatsBlocksRouteImport.update({
-  id: '/prototype/stats-blocks',
-  path: '/prototype/stats-blocks',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeOgImagesRoute = PrototypeOgImagesRouteImport.update({
-  id: '/prototype/og-images',
-  path: '/prototype/og-images',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrototypeDiscordRepliesRoute = PrototypeDiscordRepliesRouteImport.update({
-  id: '/prototype/discord-replies',
-  path: '/prototype/discord-replies',
+const NewsSlugRoute = NewsSlugRouteImport.update({
+  id: '/news/$slug',
+  path: '/news/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrototypeDiscordCommandFlowRoute =
@@ -233,94 +203,74 @@ const PrototypeDiscordCommandFlowRoute =
     path: '/prototype/discord-command-flow',
     getParentRoute: () => rootRouteImport,
   } as any)
-const NewsSlugRoute = NewsSlugRouteImport.update({
-  id: '/news/$slug',
-  path: '/news/$slug',
+const PrototypeDiscordRepliesRoute = PrototypeDiscordRepliesRouteImport.update({
+  id: '/prototype/discord-replies',
+  path: '/prototype/discord-replies',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LinkDiscordRoute = LinkDiscordRouteImport.update({
-  id: '/link/discord',
-  path: '/link/discord',
+const PrototypeOgImagesRoute = PrototypeOgImagesRouteImport.update({
+  id: '/prototype/og-images',
+  path: '/prototype/og-images',
   getParentRoute: () => rootRouteImport,
 } as any)
-const EmailPreferencesRoute = EmailPreferencesRouteImport.update({
-  id: '/email/preferences',
-  path: '/email/preferences',
+const PrototypeStatsBlocksRoute = PrototypeStatsBlocksRouteImport.update({
+  id: '/prototype/stats-blocks',
+  path: '/prototype/stats-blocks',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CliAuthRoute = CliAuthRouteImport.update({
-  id: '/cli/auth',
-  path: '/cli/auth',
+const PrototypeStatsMobileRoute = PrototypeStatsMobileRouteImport.update({
+  id: '/prototype/stats-mobile',
+  path: '/prototype/stats-mobile',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AssetsSplatRoute = AssetsSplatRouteImport.update({
-  id: '/assets/$',
-  path: '/assets/$',
+const PrototypeSyncDiscoveryRoute = PrototypeSyncDiscoveryRouteImport.update({
+  id: '/prototype/sync-discovery',
+  path: '/prototype/sync-discovery',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSyncConfigRoute = ApiSyncConfigRouteImport.update({
-  id: '/api/sync-config',
-  path: '/api/sync-config',
+const PrototypeSyncEntryRoute = PrototypeSyncEntryRouteImport.update({
+  id: '/prototype/sync-entry',
+  path: '/prototype/sync-entry',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPricesRoute = ApiPricesRouteImport.update({
-  id: '/api/prices',
-  path: '/api/prices',
+const SettingsAnalyticsRoute = SettingsAnalyticsRouteImport.update({
+  id: '/settings/analytics',
+  path: '/settings/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminIconsRoute = AdminIconsRouteImport.update({
-  id: '/admin_/icons',
-  path: '/admin/icons',
+const SettingsMachinesRoute = SettingsMachinesRouteImport.update({
+  id: '/settings/machines',
+  path: '/settings/machines',
   getParentRoute: () => rootRouteImport,
 } as any)
-const StacksSlugEditRoute = StacksSlugEditRouteImport.update({
-  id: '/stacks/$slug_/edit',
-  path: '/stacks/$slug/edit',
+const SettingsTokenEfficiencyRoute = SettingsTokenEfficiencyRouteImport.update({
+  id: '/settings/token-efficiency',
+  path: '/settings/token-efficiency',
   getParentRoute: () => rootRouteImport,
 } as any)
-const StacksSlugChangesRoute = StacksSlugChangesRouteImport.update({
-  id: '/stacks/$slug_/changes',
-  path: '/stacks/$slug/changes',
+const StacksIndexRoute = StacksIndexRouteImport.update({
+  id: '/stacks/',
+  path: '/stacks/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const NewsTopicsSlugRoute = NewsTopicsSlugRouteImport.update({
-  id: '/news/topics/$slug',
-  path: '/news/topics/$slug',
+const StacksSlugRoute = StacksSlugRouteImport.update({
+  id: '/stacks/$slug',
+  path: '/stacks/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiStacksSlugRoute = ApiStacksSlugRouteImport.update({
-  id: '/api/stacks/$slug',
-  path: '/api/stacks/$slug',
+const StacksNewRoute = StacksNewRouteImport.update({
+  id: '/stacks/new',
+  path: '/stacks/new',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiIconsFromUrlRoute = ApiIconsFromUrlRouteImport.update({
-  id: '/api/icons/from-url',
-  path: '/api/icons/from-url',
+const ToolsNewRoute = ToolsNewRouteImport.update({
+  id: '/tools_/new',
+  path: '/tools/new',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiDiscordRenderRoute = ApiDiscordRenderRouteImport.update({
-  id: '/api/discord/render',
-  path: '/api/discord/render',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiCliSyncManifestRoute = ApiCliSyncManifestRouteImport.update({
-  id: '/api/cli/sync-manifest',
-  path: '/api/cli/sync-manifest',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiCliSyncRoute = ApiCliSyncRouteImport.update({
-  id: '/api/cli/sync',
-  path: '/api/cli/sync',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiCliStacksRoute = ApiCliStacksRouteImport.update({
-  id: '/api/cli/stacks',
-  path: '/api/cli/stacks',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiCliAutoSyncRoute = ApiCliAutoSyncRouteImport.update({
-  id: '/api/cli/auto-sync',
-  path: '/api/cli/auto-sync',
+const WaitlistLookupIdRoute = WaitlistLookupIdRouteImport.update({
+  id: '/waitlist/$lookupId',
+  path: '/waitlist/$lookupId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
@@ -328,14 +278,64 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiOgStackSlugRoute = ApiOgStackSlugRouteImport.update({
-  id: '/api/og/stack/$slug',
-  path: '/api/og/stack/$slug',
+const ApiCliAutoSyncRoute = ApiCliAutoSyncRouteImport.update({
+  id: '/api/cli/auto-sync',
+  path: '/api/cli/auto-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiOgPrototypeCardRoute = ApiOgPrototypeCardRouteImport.update({
-  id: '/api/og/prototype/$card',
-  path: '/api/og/prototype/$card',
+const ApiCliStacksRoute = ApiCliStacksRouteImport.update({
+  id: '/api/cli/stacks',
+  path: '/api/cli/stacks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCliSyncRoute = ApiCliSyncRouteImport.update({
+  id: '/api/cli/sync',
+  path: '/api/cli/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCliSyncManifestRoute = ApiCliSyncManifestRouteImport.update({
+  id: '/api/cli/sync-manifest',
+  path: '/api/cli/sync-manifest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDiscordRenderRoute = ApiDiscordRenderRouteImport.update({
+  id: '/api/discord/render',
+  path: '/api/discord/render',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiIconsFromUrlRoute = ApiIconsFromUrlRouteImport.update({
+  id: '/api/icons/from-url',
+  path: '/api/icons/from-url',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStacksSlugRoute = ApiStacksSlugRouteImport.update({
+  id: '/api/stacks/$slug',
+  path: '/api/stacks/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NewsTopicsSlugRoute = NewsTopicsSlugRouteImport.update({
+  id: '/news/topics/$slug',
+  path: '/news/topics/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StacksSlugChangesRoute = StacksSlugChangesRouteImport.update({
+  id: '/stacks/$slug_/changes',
+  path: '/stacks/$slug/changes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StacksSlugEditRoute = StacksSlugEditRouteImport.update({
+  id: '/stacks/$slug_/edit',
+  path: '/stacks/$slug/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCliAuthPollRoute = ApiCliAuthPollRouteImport.update({
+  id: '/api/cli/auth/poll',
+  path: '/api/cli/auth/poll',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCliAuthStartRoute = ApiCliAuthStartRouteImport.update({
+  id: '/api/cli/auth/start',
+  path: '/api/cli/auth/start',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCliStacksCollectRoute = ApiCliStacksCollectRouteImport.update({
@@ -343,14 +343,14 @@ const ApiCliStacksCollectRoute = ApiCliStacksCollectRouteImport.update({
   path: '/collect',
   getParentRoute: () => ApiCliStacksRoute,
 } as any)
-const ApiCliAuthStartRoute = ApiCliAuthStartRouteImport.update({
-  id: '/api/cli/auth/start',
-  path: '/api/cli/auth/start',
+const ApiOgPrototypeCardRoute = ApiOgPrototypeCardRouteImport.update({
+  id: '/api/og/prototype/$card',
+  path: '/api/og/prototype/$card',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiCliAuthPollRoute = ApiCliAuthPollRouteImport.update({
-  id: '/api/cli/auth/poll',
-  path: '/api/cli/auth/poll',
+const ApiOgStackSlugRoute = ApiOgStackSlugRouteImport.update({
+  id: '/api/og/stack/$slug',
+  path: '/api/og/stack/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -394,8 +394,8 @@ export interface FileRoutesByFullPath {
   '/stacks/new': typeof StacksNewRoute
   '/tools/new': typeof ToolsNewRoute
   '/waitlist/$lookupId': typeof WaitlistLookupIdRoute
-  '/news': typeof NewsIndexRoute
-  '/stacks': typeof StacksIndexRoute
+  '/news/': typeof NewsIndexRoute
+  '/stacks/': typeof StacksIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/auto-sync': typeof ApiCliAutoSyncRoute
   '/api/cli/stacks': typeof ApiCliStacksRouteWithChildren
@@ -574,8 +574,8 @@ export interface FileRouteTypes {
     | '/stacks/new'
     | '/tools/new'
     | '/waitlist/$lookupId'
-    | '/news'
-    | '/stacks'
+    | '/news/'
+    | '/stacks/'
     | '/api/auth/$'
     | '/api/cli/auto-sync'
     | '/api/cli/stacks'
@@ -773,109 +773,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/tools': {
-      id: '/tools'
-      path: '/tools'
-      fullPath: '/tools'
-      preLoaderRoute: typeof ToolsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test': {
-      id: '/test'
-      path: '/test'
-      fullPath: '/test'
-      preLoaderRoute: typeof TestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sync': {
-      id: '/sync'
-      path: '/sync'
-      fullPath: '/sync'
-      preLoaderRoute: typeof SyncRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/subscribe': {
-      id: '/subscribe'
-      path: '/subscribe'
-      fullPath: '/subscribe'
-      preLoaderRoute: typeof SubscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signin-create': {
-      id: '/signin-create'
-      path: '/signin-create'
-      fullPath: '/signin-create'
-      preLoaderRoute: typeof SigninCreateRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signin': {
-      id: '/signin'
-      path: '/signin'
-      fullPath: '/signin'
-      preLoaderRoute: typeof SigninRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/leaderboard': {
-      id: '/leaderboard'
-      path: '/leaderboard'
-      fullPath: '/leaderboard'
-      preLoaderRoute: typeof LeaderboardRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/forgot-password': {
-      id: '/forgot-password'
-      path: '/forgot-password'
-      fullPath: '/forgot-password'
-      preLoaderRoute: typeof ForgotPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/discord': {
-      id: '/discord'
-      path: '/discord'
-      fullPath: '/discord'
-      preLoaderRoute: typeof DiscordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth-callback': {
-      id: '/auth-callback'
-      path: '/auth-callback'
-      fullPath: '/auth-callback'
-      preLoaderRoute: typeof AuthCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin': {
-      id: '/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/activity': {
-      id: '/activity'
-      path: '/activity'
-      fullPath: '/activity'
-      preLoaderRoute: typeof ActivityRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/about': {
-      id: '/about'
-      path: '/about'
-      fullPath: '/about'
-      preLoaderRoute: typeof AboutRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$creator': {
@@ -885,172 +787,109 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CreatorRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stacks/': {
-      id: '/stacks/'
-      path: '/stacks'
-      fullPath: '/stacks'
-      preLoaderRoute: typeof StacksIndexRouteImport
+    '/activity': {
+      id: '/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof ActivityRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/news/': {
-      id: '/news/'
-      path: '/news'
-      fullPath: '/news'
-      preLoaderRoute: typeof NewsIndexRouteImport
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/waitlist/$lookupId': {
-      id: '/waitlist/$lookupId'
-      path: '/waitlist/$lookupId'
-      fullPath: '/waitlist/$lookupId'
-      preLoaderRoute: typeof WaitlistLookupIdRouteImport
+    '/auth-callback': {
+      id: '/auth-callback'
+      path: '/auth-callback'
+      fullPath: '/auth-callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/tools_/new': {
-      id: '/tools_/new'
-      path: '/tools/new'
-      fullPath: '/tools/new'
-      preLoaderRoute: typeof ToolsNewRouteImport
+    '/discord': {
+      id: '/discord'
+      path: '/discord'
+      fullPath: '/discord'
+      preLoaderRoute: typeof DiscordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stacks/new': {
-      id: '/stacks/new'
-      path: '/stacks/new'
-      fullPath: '/stacks/new'
-      preLoaderRoute: typeof StacksNewRouteImport
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stacks/$slug': {
-      id: '/stacks/$slug'
-      path: '/stacks/$slug'
-      fullPath: '/stacks/$slug'
-      preLoaderRoute: typeof StacksSlugRouteImport
+    '/leaderboard': {
+      id: '/leaderboard'
+      path: '/leaderboard'
+      fullPath: '/leaderboard'
+      preLoaderRoute: typeof LeaderboardRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/settings/token-efficiency': {
-      id: '/settings/token-efficiency'
-      path: '/settings/token-efficiency'
-      fullPath: '/settings/token-efficiency'
-      preLoaderRoute: typeof SettingsTokenEfficiencyRouteImport
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/settings/machines': {
-      id: '/settings/machines'
-      path: '/settings/machines'
-      fullPath: '/settings/machines'
-      preLoaderRoute: typeof SettingsMachinesRouteImport
+    '/signin': {
+      id: '/signin'
+      path: '/signin'
+      fullPath: '/signin'
+      preLoaderRoute: typeof SigninRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/settings/analytics': {
-      id: '/settings/analytics'
-      path: '/settings/analytics'
-      fullPath: '/settings/analytics'
-      preLoaderRoute: typeof SettingsAnalyticsRouteImport
+    '/signin-create': {
+      id: '/signin-create'
+      path: '/signin-create'
+      fullPath: '/signin-create'
+      preLoaderRoute: typeof SigninCreateRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prototype/sync-entry': {
-      id: '/prototype/sync-entry'
-      path: '/prototype/sync-entry'
-      fullPath: '/prototype/sync-entry'
-      preLoaderRoute: typeof PrototypeSyncEntryRouteImport
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prototype/sync-discovery': {
-      id: '/prototype/sync-discovery'
-      path: '/prototype/sync-discovery'
-      fullPath: '/prototype/sync-discovery'
-      preLoaderRoute: typeof PrototypeSyncDiscoveryRouteImport
+    '/subscribe': {
+      id: '/subscribe'
+      path: '/subscribe'
+      fullPath: '/subscribe'
+      preLoaderRoute: typeof SubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prototype/stats-mobile': {
-      id: '/prototype/stats-mobile'
-      path: '/prototype/stats-mobile'
-      fullPath: '/prototype/stats-mobile'
-      preLoaderRoute: typeof PrototypeStatsMobileRouteImport
+    '/sync': {
+      id: '/sync'
+      path: '/sync'
+      fullPath: '/sync'
+      preLoaderRoute: typeof SyncRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prototype/stats-blocks': {
-      id: '/prototype/stats-blocks'
-      path: '/prototype/stats-blocks'
-      fullPath: '/prototype/stats-blocks'
-      preLoaderRoute: typeof PrototypeStatsBlocksRouteImport
+    '/test': {
+      id: '/test'
+      path: '/test'
+      fullPath: '/test'
+      preLoaderRoute: typeof TestRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prototype/og-images': {
-      id: '/prototype/og-images'
-      path: '/prototype/og-images'
-      fullPath: '/prototype/og-images'
-      preLoaderRoute: typeof PrototypeOgImagesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/prototype/discord-replies': {
-      id: '/prototype/discord-replies'
-      path: '/prototype/discord-replies'
-      fullPath: '/prototype/discord-replies'
-      preLoaderRoute: typeof PrototypeDiscordRepliesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/prototype/discord-command-flow': {
-      id: '/prototype/discord-command-flow'
-      path: '/prototype/discord-command-flow'
-      fullPath: '/prototype/discord-command-flow'
-      preLoaderRoute: typeof PrototypeDiscordCommandFlowRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/news/$slug': {
-      id: '/news/$slug'
-      path: '/news/$slug'
-      fullPath: '/news/$slug'
-      preLoaderRoute: typeof NewsSlugRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/link/discord': {
-      id: '/link/discord'
-      path: '/link/discord'
-      fullPath: '/link/discord'
-      preLoaderRoute: typeof LinkDiscordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/email/preferences': {
-      id: '/email/preferences'
-      path: '/email/preferences'
-      fullPath: '/email/preferences'
-      preLoaderRoute: typeof EmailPreferencesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cli/auth': {
-      id: '/cli/auth'
-      path: '/cli/auth'
-      fullPath: '/cli/auth'
-      preLoaderRoute: typeof CliAuthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/assets/$': {
-      id: '/assets/$'
-      path: '/assets/$'
-      fullPath: '/assets/$'
-      preLoaderRoute: typeof AssetsSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/sync-config': {
-      id: '/api/sync-config'
-      path: '/api/sync-config'
-      fullPath: '/api/sync-config'
-      preLoaderRoute: typeof ApiSyncConfigRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/prices': {
-      id: '/api/prices'
-      path: '/api/prices'
-      fullPath: '/api/prices'
-      preLoaderRoute: typeof ApiPricesRouteImport
+    '/tools': {
+      id: '/tools'
+      path: '/tools'
+      fullPath: '/tools'
+      preLoaderRoute: typeof ToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin_/icons': {
@@ -1060,74 +899,165 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIconsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stacks/$slug_/edit': {
-      id: '/stacks/$slug_/edit'
-      path: '/stacks/$slug/edit'
-      fullPath: '/stacks/$slug/edit'
-      preLoaderRoute: typeof StacksSlugEditRouteImport
+    '/api/prices': {
+      id: '/api/prices'
+      path: '/api/prices'
+      fullPath: '/api/prices'
+      preLoaderRoute: typeof ApiPricesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stacks/$slug_/changes': {
-      id: '/stacks/$slug_/changes'
-      path: '/stacks/$slug/changes'
-      fullPath: '/stacks/$slug/changes'
-      preLoaderRoute: typeof StacksSlugChangesRouteImport
+    '/api/sync-config': {
+      id: '/api/sync-config'
+      path: '/api/sync-config'
+      fullPath: '/api/sync-config'
+      preLoaderRoute: typeof ApiSyncConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/news/topics/$slug': {
-      id: '/news/topics/$slug'
-      path: '/news/topics/$slug'
-      fullPath: '/news/topics/$slug'
-      preLoaderRoute: typeof NewsTopicsSlugRouteImport
+    '/assets/$': {
+      id: '/assets/$'
+      path: '/assets/$'
+      fullPath: '/assets/$'
+      preLoaderRoute: typeof AssetsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/stacks/$slug': {
-      id: '/api/stacks/$slug'
-      path: '/api/stacks/$slug'
-      fullPath: '/api/stacks/$slug'
-      preLoaderRoute: typeof ApiStacksSlugRouteImport
+    '/cli/auth': {
+      id: '/cli/auth'
+      path: '/cli/auth'
+      fullPath: '/cli/auth'
+      preLoaderRoute: typeof CliAuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/icons/from-url': {
-      id: '/api/icons/from-url'
-      path: '/api/icons/from-url'
-      fullPath: '/api/icons/from-url'
-      preLoaderRoute: typeof ApiIconsFromUrlRouteImport
+    '/email/preferences': {
+      id: '/email/preferences'
+      path: '/email/preferences'
+      fullPath: '/email/preferences'
+      preLoaderRoute: typeof EmailPreferencesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/discord/render': {
-      id: '/api/discord/render'
-      path: '/api/discord/render'
-      fullPath: '/api/discord/render'
-      preLoaderRoute: typeof ApiDiscordRenderRouteImport
+    '/link/discord': {
+      id: '/link/discord'
+      path: '/link/discord'
+      fullPath: '/link/discord'
+      preLoaderRoute: typeof LinkDiscordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/cli/sync-manifest': {
-      id: '/api/cli/sync-manifest'
-      path: '/api/cli/sync-manifest'
-      fullPath: '/api/cli/sync-manifest'
-      preLoaderRoute: typeof ApiCliSyncManifestRouteImport
+    '/news/': {
+      id: '/news/'
+      path: '/news'
+      fullPath: '/news/'
+      preLoaderRoute: typeof NewsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/cli/sync': {
-      id: '/api/cli/sync'
-      path: '/api/cli/sync'
-      fullPath: '/api/cli/sync'
-      preLoaderRoute: typeof ApiCliSyncRouteImport
+    '/news/$slug': {
+      id: '/news/$slug'
+      path: '/news/$slug'
+      fullPath: '/news/$slug'
+      preLoaderRoute: typeof NewsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/cli/stacks': {
-      id: '/api/cli/stacks'
-      path: '/api/cli/stacks'
-      fullPath: '/api/cli/stacks'
-      preLoaderRoute: typeof ApiCliStacksRouteImport
+    '/prototype/discord-command-flow': {
+      id: '/prototype/discord-command-flow'
+      path: '/prototype/discord-command-flow'
+      fullPath: '/prototype/discord-command-flow'
+      preLoaderRoute: typeof PrototypeDiscordCommandFlowRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/cli/auto-sync': {
-      id: '/api/cli/auto-sync'
-      path: '/api/cli/auto-sync'
-      fullPath: '/api/cli/auto-sync'
-      preLoaderRoute: typeof ApiCliAutoSyncRouteImport
+    '/prototype/discord-replies': {
+      id: '/prototype/discord-replies'
+      path: '/prototype/discord-replies'
+      fullPath: '/prototype/discord-replies'
+      preLoaderRoute: typeof PrototypeDiscordRepliesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/og-images': {
+      id: '/prototype/og-images'
+      path: '/prototype/og-images'
+      fullPath: '/prototype/og-images'
+      preLoaderRoute: typeof PrototypeOgImagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/stats-blocks': {
+      id: '/prototype/stats-blocks'
+      path: '/prototype/stats-blocks'
+      fullPath: '/prototype/stats-blocks'
+      preLoaderRoute: typeof PrototypeStatsBlocksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/stats-mobile': {
+      id: '/prototype/stats-mobile'
+      path: '/prototype/stats-mobile'
+      fullPath: '/prototype/stats-mobile'
+      preLoaderRoute: typeof PrototypeStatsMobileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/sync-discovery': {
+      id: '/prototype/sync-discovery'
+      path: '/prototype/sync-discovery'
+      fullPath: '/prototype/sync-discovery'
+      preLoaderRoute: typeof PrototypeSyncDiscoveryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prototype/sync-entry': {
+      id: '/prototype/sync-entry'
+      path: '/prototype/sync-entry'
+      fullPath: '/prototype/sync-entry'
+      preLoaderRoute: typeof PrototypeSyncEntryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/analytics': {
+      id: '/settings/analytics'
+      path: '/settings/analytics'
+      fullPath: '/settings/analytics'
+      preLoaderRoute: typeof SettingsAnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/machines': {
+      id: '/settings/machines'
+      path: '/settings/machines'
+      fullPath: '/settings/machines'
+      preLoaderRoute: typeof SettingsMachinesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/token-efficiency': {
+      id: '/settings/token-efficiency'
+      path: '/settings/token-efficiency'
+      fullPath: '/settings/token-efficiency'
+      preLoaderRoute: typeof SettingsTokenEfficiencyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/': {
+      id: '/stacks/'
+      path: '/stacks'
+      fullPath: '/stacks/'
+      preLoaderRoute: typeof StacksIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/$slug': {
+      id: '/stacks/$slug'
+      path: '/stacks/$slug'
+      fullPath: '/stacks/$slug'
+      preLoaderRoute: typeof StacksSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/new': {
+      id: '/stacks/new'
+      path: '/stacks/new'
+      fullPath: '/stacks/new'
+      preLoaderRoute: typeof StacksNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools_/new': {
+      id: '/tools_/new'
+      path: '/tools/new'
+      fullPath: '/tools/new'
+      preLoaderRoute: typeof ToolsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/waitlist/$lookupId': {
+      id: '/waitlist/$lookupId'
+      path: '/waitlist/$lookupId'
+      fullPath: '/waitlist/$lookupId'
+      preLoaderRoute: typeof WaitlistLookupIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/$': {
@@ -1137,18 +1067,88 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/og/stack/$slug': {
-      id: '/api/og/stack/$slug'
-      path: '/api/og/stack/$slug'
-      fullPath: '/api/og/stack/$slug'
-      preLoaderRoute: typeof ApiOgStackSlugRouteImport
+    '/api/cli/auto-sync': {
+      id: '/api/cli/auto-sync'
+      path: '/api/cli/auto-sync'
+      fullPath: '/api/cli/auto-sync'
+      preLoaderRoute: typeof ApiCliAutoSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/og/prototype/$card': {
-      id: '/api/og/prototype/$card'
-      path: '/api/og/prototype/$card'
-      fullPath: '/api/og/prototype/$card'
-      preLoaderRoute: typeof ApiOgPrototypeCardRouteImport
+    '/api/cli/stacks': {
+      id: '/api/cli/stacks'
+      path: '/api/cli/stacks'
+      fullPath: '/api/cli/stacks'
+      preLoaderRoute: typeof ApiCliStacksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cli/sync': {
+      id: '/api/cli/sync'
+      path: '/api/cli/sync'
+      fullPath: '/api/cli/sync'
+      preLoaderRoute: typeof ApiCliSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cli/sync-manifest': {
+      id: '/api/cli/sync-manifest'
+      path: '/api/cli/sync-manifest'
+      fullPath: '/api/cli/sync-manifest'
+      preLoaderRoute: typeof ApiCliSyncManifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/discord/render': {
+      id: '/api/discord/render'
+      path: '/api/discord/render'
+      fullPath: '/api/discord/render'
+      preLoaderRoute: typeof ApiDiscordRenderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/icons/from-url': {
+      id: '/api/icons/from-url'
+      path: '/api/icons/from-url'
+      fullPath: '/api/icons/from-url'
+      preLoaderRoute: typeof ApiIconsFromUrlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/stacks/$slug': {
+      id: '/api/stacks/$slug'
+      path: '/api/stacks/$slug'
+      fullPath: '/api/stacks/$slug'
+      preLoaderRoute: typeof ApiStacksSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/news/topics/$slug': {
+      id: '/news/topics/$slug'
+      path: '/news/topics/$slug'
+      fullPath: '/news/topics/$slug'
+      preLoaderRoute: typeof NewsTopicsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/$slug_/changes': {
+      id: '/stacks/$slug_/changes'
+      path: '/stacks/$slug/changes'
+      fullPath: '/stacks/$slug/changes'
+      preLoaderRoute: typeof StacksSlugChangesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/$slug_/edit': {
+      id: '/stacks/$slug_/edit'
+      path: '/stacks/$slug/edit'
+      fullPath: '/stacks/$slug/edit'
+      preLoaderRoute: typeof StacksSlugEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cli/auth/poll': {
+      id: '/api/cli/auth/poll'
+      path: '/api/cli/auth/poll'
+      fullPath: '/api/cli/auth/poll'
+      preLoaderRoute: typeof ApiCliAuthPollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cli/auth/start': {
+      id: '/api/cli/auth/start'
+      path: '/api/cli/auth/start'
+      fullPath: '/api/cli/auth/start'
+      preLoaderRoute: typeof ApiCliAuthStartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cli/stacks/collect': {
@@ -1158,18 +1158,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCliStacksCollectRouteImport
       parentRoute: typeof ApiCliStacksRoute
     }
-    '/api/cli/auth/start': {
-      id: '/api/cli/auth/start'
-      path: '/api/cli/auth/start'
-      fullPath: '/api/cli/auth/start'
-      preLoaderRoute: typeof ApiCliAuthStartRouteImport
+    '/api/og/prototype/$card': {
+      id: '/api/og/prototype/$card'
+      path: '/api/og/prototype/$card'
+      fullPath: '/api/og/prototype/$card'
+      preLoaderRoute: typeof ApiOgPrototypeCardRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/cli/auth/poll': {
-      id: '/api/cli/auth/poll'
-      path: '/api/cli/auth/poll'
-      fullPath: '/api/cli/auth/poll'
-      preLoaderRoute: typeof ApiCliAuthPollRouteImport
+    '/api/og/stack/$slug': {
+      id: '/api/og/stack/$slug'
+      path: '/api/og/stack/$slug'
+      fullPath: '/api/og/stack/$slug'
+      preLoaderRoute: typeof ApiOgStackSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
