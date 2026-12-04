@@ -193,6 +193,25 @@ export const listMine = query({
   },
 })
 
+/** Canonical public page identifiers, without hydrating directory cards. */
+export const listSitemapEntries = query({
+  args: {},
+  returns: v.object({ stackSlugs: v.array(v.string()), creatorHandles: v.array(v.string()) }),
+  handler: async (ctx) => {
+    const [creators, stacks] = await Promise.all([
+      ctx.db.query('creators').collect(),
+      ctx.db.query('stacks').collect(),
+    ])
+    const creatorIds = new Set(creators.map((creator) => creator._id))
+    return {
+      stackSlugs: stacks
+        .filter((stack) => creatorIds.has(stack.creatorId))
+        .map((stack) => `${stack.slug}-${stack.shortId}`),
+      creatorHandles: creators.map((creator) => creator.slug),
+    }
+  },
+})
+
 export const listPublic = query({
   args: {},
   returns: v.array(

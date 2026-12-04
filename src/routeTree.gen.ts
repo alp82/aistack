@@ -13,6 +13,7 @@ import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as TestRouteImport } from './routes/test'
 import { Route as SyncRouteImport } from './routes/sync'
 import { Route as SubscribeRouteImport } from './routes/subscribe'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SigninCreateRouteImport } from './routes/signin-create'
 import { Route as SigninRouteImport } from './routes/signin'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -84,6 +85,11 @@ const SyncRoute = SyncRouteImport.update({
 const SubscribeRoute = SubscribeRouteImport.update({
   id: '/subscribe',
   path: '/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SigninCreateRoute = SigninCreateRouteImport.update({
@@ -361,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signin-create': typeof SigninCreateRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/sync': typeof SyncRoute
   '/test': typeof TestRoute
@@ -419,6 +426,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signin-create': typeof SigninCreateRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/sync': typeof SyncRoute
   '/test': typeof TestRoute
@@ -478,6 +486,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signin-create': typeof SigninCreateRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscribe': typeof SubscribeRoute
   '/sync': typeof SyncRoute
   '/test': typeof TestRoute
@@ -538,6 +547,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signin-create'
+    | '/sitemap.xml'
     | '/subscribe'
     | '/sync'
     | '/test'
@@ -596,6 +606,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signin-create'
+    | '/sitemap.xml'
     | '/subscribe'
     | '/sync'
     | '/test'
@@ -654,6 +665,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signin-create'
+    | '/sitemap.xml'
     | '/subscribe'
     | '/sync'
     | '/test'
@@ -713,6 +725,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SigninRoute: typeof SigninRoute
   SigninCreateRoute: typeof SigninCreateRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SubscribeRoute: typeof SubscribeRoute
   SyncRoute: typeof SyncRoute
   TestRoute: typeof TestRoute
@@ -786,6 +799,13 @@ declare module '@tanstack/react-router' {
       path: '/subscribe'
       fullPath: '/subscribe'
       preLoaderRoute: typeof SubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signin-create': {
@@ -1180,6 +1200,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SigninRoute: SigninRoute,
   SigninCreateRoute: SigninCreateRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   SubscribeRoute: SubscribeRoute,
   SyncRoute: SyncRoute,
   TestRoute: TestRoute,
