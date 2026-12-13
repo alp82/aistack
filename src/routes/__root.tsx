@@ -163,6 +163,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 						__html: `(function(){try{var t=localStorage.getItem('aistack-theme');if(t==='light'||t==='dark'){document.documentElement.className=t}}catch(e){}})()`,
 					}}
 				/>
+				<script
+					src="https://a.alperortac.com/api/script.js"
+					data-site-id="e0da2b31889a"
+					defer
+				/>
 			</head>
 			<body
 				className="bg-bg-canvas min-h-screen flex flex-col"
