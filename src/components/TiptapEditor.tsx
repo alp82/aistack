@@ -59,7 +59,14 @@ import {
 	Undo,
 	Youtube as YoutubeIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { AddItemModal, type AddItemTab } from "@/components/AddItemModal";
 import {
@@ -88,8 +95,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { useOptionalEditorContext } from "@/features/stack-editor/context/EditorContext";
 import type { Resource } from "@/features/stack-editor/types";
+import { FollowUserLinks } from "@/lib/userLink";
 import { cn } from "@/lib/utils";
-import { UserLink } from "./UserLink";
+import { descriptionLink } from "./UserLink";
 
 const lowlight = createLowlight(common);
 
@@ -205,6 +213,7 @@ export function TiptapEditor({
 	previewMode: externalPreviewMode,
 	stackResources,
 }: TiptapEditorProps) {
+	const follow = useContext(FollowUserLinks);
 	const [copied, setCopied] = useState(false);
 	const previewMode = externalPreviewMode ?? false;
 	const [addItemModalOpen, setAddItemModalOpen] = useState(false);
@@ -341,7 +350,7 @@ export function TiptapEditor({
 				Heading.configure({
 					levels: [1, 2, 3],
 				}),
-				UserLink.configure({
+				descriptionLink(follow).configure({
 					openOnClick: false,
 					HTMLAttributes: {
 						class:
@@ -526,7 +535,7 @@ export function TiptapEditor({
 				}
 			},
 		},
-		[toolsKey, modelsKey, slashBundlesKey, slashFilesKey],
+		[toolsKey, modelsKey, slashBundlesKey, slashFilesKey, follow],
 	);
 
 	// Register editor with context for sidebar integration

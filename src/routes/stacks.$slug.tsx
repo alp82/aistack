@@ -40,6 +40,7 @@ import { UsageSection } from "@/features/usage/UsageSection";
 import { formatPricingSummary } from "@/lib/pricing";
 import { SITE_URL, seoMeta } from "@/lib/seo";
 import { useRecordView } from "@/lib/useRecordView";
+import { FollowUserLinks } from "@/lib/userLink";
 import { api } from "../../convex/_generated/api";
 
 type ViewTool = {
@@ -369,138 +370,140 @@ function StackDetailsPage() {
 		sectionIndex(sections, key);
 
 	return (
-		<EditorProvider>
-			<JsonLd
-				data={{
-					type: "SoftwareApplication",
-					name: stack.name,
-					description: `${stack.oneLiner} • ${stack.tools.length} tools • ${costText}`,
-					url: `/stacks/${stack.slug}`,
-					author: stack.creator?.name,
-					...(stack.fixedTotal?.amount > 0 && {
-						offers: {
-							price: String(stack.fixedTotal.amount),
-							priceCurrency: "USD",
-						},
-					}),
-				}}
-			/>
-			<ViewLookupDataSync
-				tools={stack.tools}
-				bundles={stack.bundles}
-				models={stack.models}
-			/>
-			<div className={accentClassFor(stack.accentPreset)}>
-				<div className="bg-bg-canvas">
-					{upvoteStatus?.isOwner &&
-						usage !== undefined &&
-						!usage?.hasDays &&
-						!usage?.legacy && <OwnerSyncBar />}
-					<StackHeader
-						stack={stack}
-						reading={heroReading}
-						range={PAGE_RANGE}
-						upvoteStatus={upvoteStatus}
-						reportStatus={reportStatus}
-						upvotersData={upvotersData}
-						upvoting={upvoting}
-						reporting={reporting}
-						onUpvote={handleUpvote}
-						onReport={handleReport}
-						onUpvoteHover={() => setHasHovered(true)}
-						onToolsActivate={handleToolsActivate}
-					/>
-				</div>
-				<div className="bg-bg-canvas">
-					{/* Owner only: the door to the token-efficiency findings. */}
-					<SaveTokensBar
-						slug={stack.slug}
-						isOwner={upvoteStatus?.isOwner ?? false}
-						className="mx-auto mb-3 max-w-7xl px-6"
-					/>
-					<OwnerToolsDrawer
-						stackId={stack._id}
-						stackSlug={stack.slug}
-						isOwner={upvoteStatus?.isOwner ?? false}
-						receivedAt={usage?.receivedAt ?? null}
-					/>
+		<FollowUserLinks value={stack.followUserLinks}>
+			<EditorProvider>
+				<JsonLd
+					data={{
+						type: "SoftwareApplication",
+						name: stack.name,
+						description: `${stack.oneLiner} • ${stack.tools.length} tools • ${costText}`,
+						url: `/stacks/${stack.slug}`,
+						author: stack.creator?.name,
+						...(stack.fixedTotal?.amount > 0 && {
+							offers: {
+								price: String(stack.fixedTotal.amount),
+								priceCurrency: "USD",
+							},
+						}),
+					}}
+				/>
+				<ViewLookupDataSync
+					tools={stack.tools}
+					bundles={stack.bundles}
+					models={stack.models}
+				/>
+				<div className={accentClassFor(stack.accentPreset)}>
+					<div className="bg-bg-canvas">
+						{upvoteStatus?.isOwner &&
+							usage !== undefined &&
+							!usage?.hasDays &&
+							!usage?.legacy && <OwnerSyncBar />}
+						<StackHeader
+							stack={stack}
+							reading={heroReading}
+							range={PAGE_RANGE}
+							upvoteStatus={upvoteStatus}
+							reportStatus={reportStatus}
+							upvotersData={upvotersData}
+							upvoting={upvoting}
+							reporting={reporting}
+							onUpvote={handleUpvote}
+							onReport={handleReport}
+							onUpvoteHover={() => setHasHovered(true)}
+							onToolsActivate={handleToolsActivate}
+						/>
+					</div>
+					<div className="bg-bg-canvas">
+						{/* Owner only: the door to the token-efficiency findings. */}
+						<SaveTokensBar
+							slug={stack.slug}
+							isOwner={upvoteStatus?.isOwner ?? false}
+							className="mx-auto mb-3 max-w-7xl px-6"
+						/>
+						<OwnerToolsDrawer
+							stackId={stack._id}
+							stackSlug={stack.slug}
+							isOwner={upvoteStatus?.isOwner ?? false}
+							receivedAt={usage?.receivedAt ?? null}
+						/>
 
-					{/* The nav block. It sits under the hero and above 01, and past it
+						{/* The nav block. It sits under the hero and above 01, and past it
 					    the same links dock as a fixed rail under the site header. */}
-					<StackPageNav
-						sections={sections}
-						identity={{
-							name: stack.name,
-							priceText: costText,
-							upvotes: upvoteStatus?.count ?? 0,
-							tokenText:
-								sections.find((section) => section.key === "usage")?.stat ??
-								null,
-						}}
-					/>
+						<StackPageNav
+							sections={sections}
+							identity={{
+								name: stack.name,
+								priceText: costText,
+								upvotes: upvoteStatus?.count ?? 0,
+								tokenText:
+									sections.find((section) => section.key === "usage")?.stat ??
+									null,
+							}}
+						/>
 
-					{/* The journey (#40, reordered by #58, merged by #307): Stats 01,
+						{/* The journey (#40, reordered by #58, merged by #307): Stats 01,
 					    Projects 02, Tools 03, Guide 04. What ran comes first. */}
-					<UsageSection
-						index={numberOf("usage") ?? 1}
-						slug={stack.slug}
-						isOwner={upvoteStatus?.isOwner ?? false}
-						stackToolSlugs={stack.tools.map((t: ViewTool) => t.slug)}
-						range={PAGE_RANGE}
-						initialUsage={usage}
-						initialStats={loadedStats}
-					/>
+						<UsageSection
+							index={numberOf("usage") ?? 1}
+							slug={stack.slug}
+							isOwner={upvoteStatus?.isOwner ?? false}
+							stackToolSlugs={stack.tools.map((t: ViewTool) => t.slug)}
+							range={PAGE_RANGE}
+							initialUsage={usage}
+							initialStats={loadedStats}
+						/>
 
-					<ProjectsSection
-						index={numberOf("projects") ?? 2}
-						id={SECTION_ANCHORS.projects}
-						stackId={stack._id}
-						isOwner={upvoteStatus?.isOwner ?? false}
-						presentation="cards"
-					/>
+						<ProjectsSection
+							index={numberOf("projects") ?? 2}
+							id={SECTION_ANCHORS.projects}
+							stackId={stack._id}
+							isOwner={upvoteStatus?.isOwner ?? false}
+							presentation="cards"
+						/>
 
-					<ToolsSection
-						index={numberOf("tools") ?? 3}
-						id={SECTION_ANCHORS.tools}
-						highlighted={highlightedSection === "tools"}
-						tools={stack.tools}
-						bundles={stack.bundles}
-						highlightedBundle={highlightedBundle}
-						bundlesOpen={bundlesOpen}
-						onBundlesOpenChange={setBundlesOpen}
-						fixedTotal={stack.fixedTotal}
-						onBundleClick={scrollToBundle}
-					/>
+						<ToolsSection
+							index={numberOf("tools") ?? 3}
+							id={SECTION_ANCHORS.tools}
+							highlighted={highlightedSection === "tools"}
+							tools={stack.tools}
+							bundles={stack.bundles}
+							highlightedBundle={highlightedBundle}
+							bundlesOpen={bundlesOpen}
+							onBundlesOpenChange={setBundlesOpen}
+							fixedTotal={stack.fixedTotal}
+							onBundleClick={scrollToBundle}
+						/>
 
-					<GuideSection
-						index={numberOf("guide") ?? 4}
-						id={SECTION_ANCHORS.guide}
-						description={stack.description}
-						isOwner={upvoteStatus?.isOwner ?? false}
-						slug={stack.slug}
-					/>
+						<GuideSection
+							index={numberOf("guide") ?? 4}
+							id={SECTION_ANCHORS.guide}
+							description={stack.description}
+							isOwner={upvoteStatus?.isOwner ?? false}
+							slug={stack.slug}
+						/>
 
-					{/* CTA Section - hide for the owner and for creators who already have a stack */}
-					{!upvoteStatus?.isOwner && !me?.hasStack && (
-						<section className="border-t border-accent-lime bg-accent-lime px-6 py-6">
-							<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4">
-								<h2 className="text-xl font-black uppercase tracking-tight text-accent-lime-contrast md:text-2xl">
-									Share your own stack
-								</h2>
-								<p className="text-sm text-accent-lime-contrast/80">
-									Show builders the tools and workflows you run.
-								</p>
-								<Link
-									to="/stacks/new"
-									className="ml-auto inline-flex items-center gap-2 bg-black px-4 py-2 font-mono text-xs font-bold uppercase tracking-widest text-white transition-colors hover:bg-zinc-800"
-								>
-									Create your stack <ArrowRight className="size-4" />
-								</Link>
-							</div>
-						</section>
-					)}
+						{/* CTA Section - hide for the owner and for creators who already have a stack */}
+						{!upvoteStatus?.isOwner && !me?.hasStack && (
+							<section className="border-t border-accent-lime bg-accent-lime px-6 py-6">
+								<div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4">
+									<h2 className="text-xl font-black uppercase tracking-tight text-accent-lime-contrast md:text-2xl">
+										Share your own stack
+									</h2>
+									<p className="text-sm text-accent-lime-contrast/80">
+										Show builders the tools and workflows you run.
+									</p>
+									<Link
+										to="/stacks/new"
+										className="ml-auto inline-flex items-center gap-2 bg-black px-4 py-2 font-mono text-xs font-bold uppercase tracking-widest text-white transition-colors hover:bg-zinc-800"
+									>
+										Create your stack <ArrowRight className="size-4" />
+									</Link>
+								</div>
+							</section>
+						)}
+					</div>
 				</div>
-			</div>
-		</EditorProvider>
+			</EditorProvider>
+		</FollowUserLinks>
 	);
 }

@@ -1,4 +1,4 @@
-import { userLinkRel } from "@/lib/userLink";
+import { UserAnchor } from "@/lib/userLink";
 import { useScrollHighlight } from "@/lib/useScrollHighlight";
 import { cn } from "@/lib/utils";
 import {
@@ -137,14 +137,13 @@ export function ToolRow({
 			<div className="min-w-0 flex-1">
 				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
 					{tool.websiteUrl ? (
-						<a
+						<UserAnchor
 							href={tool.websiteUrl}
 							target="_blank"
-							rel={userLinkRel(tool.websiteUrl)}
 							className="truncate text-sm font-semibold text-fg-primary transition-colors hover:text-accent-lime"
 						>
 							{tool.name}
-						</a>
+						</UserAnchor>
 					) : (
 						<span className="truncate text-sm font-semibold text-fg-primary">
 							{tool.name}
@@ -223,14 +222,13 @@ export function BundleCard({
 						<div className="min-w-0">
 							<h3 className="font-mono text-base font-bold text-fg-primary">
 								{bundle.websiteUrl ? (
-									<a
+									<UserAnchor
 										href={bundle.websiteUrl}
 										target="_blank"
-										rel={userLinkRel(bundle.websiteUrl)}
 										className="transition-colors hover:text-accent-lime"
 									>
 										{bundle.name}
-									</a>
+									</UserAnchor>
 								) : (
 									bundle.name
 								)}

@@ -1,3 +1,4 @@
+import { followUserLinks } from './lib/userLinks'
 import { orderCreatorStacks } from './lib/creatorOrder'
 import { v } from 'convex/values'
 import { validateHandle } from '../src/lib/handle'
@@ -235,6 +236,7 @@ export const getByHandle = query({
   args: { handle: v.string() },
   returns: v.union(
     v.object({
+      followUserLinks: v.boolean(),
       profile: v.object({
         _id: v.id('creators'),
         name: v.string(),
@@ -266,6 +268,7 @@ export const getByHandle = query({
     const stacks = await Promise.all(ordered.map((s) => toStackCard(ctx, s)))
 
     return {
+      followUserLinks: await followUserLinks(ctx, allStacks),
       profile: {
         _id: creator._id,
         name: creator.name,

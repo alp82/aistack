@@ -19,6 +19,7 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProfilePage } from "@/features/profile/ProfilePage";
+import { FollowUserLinks } from "@/lib/userLink";
 
 // ProfilePage renders real tanstack-router <Link>s for stack cards and the
 // New-stack / Edit affordances - swap for plain anchors, matching the
@@ -100,6 +101,23 @@ const SPARSE_PROFILE = {
 // ---------------------------------------------------------------------------
 
 describe("ProfilePage - full profile (visitor)", () => {
+	it("keeps X and personal links followed for qualifying creators", () => {
+		render(
+			<FollowUserLinks value={true}>
+				<ProfilePage
+					profile={FULL_PROFILE}
+					stacks={[stackCard()]}
+					ownProfile={null}
+				/>
+			</FollowUserLinks>,
+		);
+		for (const name of [/alperortac/, /example\.com/i]) {
+			expect(screen.getByRole("link", { name })).toHaveAttribute(
+				"rel",
+				"noopener noreferrer",
+			);
+		}
+	});
 	it("renders name, handle, bio, x handle, and a personal page link", () => {
 		render(
 			<ProfilePage

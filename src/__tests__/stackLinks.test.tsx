@@ -6,11 +6,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { StackMetadataBar } from "@/components/StackMetadataBar";
 import { ToolCard } from "@/components/ToolCard";
-import { UserLink } from "@/components/UserLink";
+import { descriptionLink } from "@/components/UserLink";
+import { FollowUserLinks } from "@/lib/userLink";
 
 it("qualifies stored description links and newly created marks without changing internal links", () => {
 	const editor = new Editor({
-		extensions: [Document, Paragraph, Text, UserLink],
+		extensions: [Document, Paragraph, Text, descriptionLink(false)],
 		content:
 			'<p><a href="https://outside.example" rel="noopener noreferrer sponsored">Old</a> <a href="/tools" rel="noopener">Internal</a></p>',
 	});
@@ -60,4 +61,39 @@ it("qualifies external resources and repositories while preserving catalog and o
 		"noopener noreferrer",
 		"noopener noreferrer",
 	]);
+});
+
+it.each([true, false])(
+	"renders stored and new description links with follow=%s",
+	(follow) => {
+		const editor = new Editor({
+			extensions: [Document, Paragraph, Text, descriptionLink(follow)],
+			content:
+				'<p><a href="https://outside.example" rel="noopener noreferrer sponsored ugc nofollow">Old</a></p>',
+		});
+		try {
+			expect(editor.view.dom.querySelector("a")?.rel).toBe(
+				follow
+					? "noopener noreferrer sponsored"
+					: "noopener noreferrer sponsored ugc nofollow",
+			);
+			editor.commands.setContent("<p>New</p>");
+			editor.commands.selectAll();
+			editor.commands.setLink({ href: "https://new.example" });
+			const rel = editor.view.dom.querySelector("a")?.relList;
+			expect(rel?.contains("ugc")).toBe(!follow);
+			expect(rel?.contains("nofollow")).toBe(!follow);
+		} finally {
+			editor.destroy();
+		}
+	},
+);
+
+it("preserves ordinary external links on a qualifying stack", () => {
+	const html = renderToStaticMarkup(
+		<FollowUserLinks value={true}>
+			<StackMetadataBar stackUrl="https://repo.example" />
+		</FollowUserLinks>,
+	);
+	expect(html).toContain('rel="noopener noreferrer"');
 });

@@ -6,7 +6,7 @@ import {
 	ScrollText,
 	Sparkles,
 } from "lucide-react";
-import { userLinkRel } from "@/lib/userLink";
+import { UserAnchor } from "@/lib/userLink";
 
 interface PromptItem {
 	name: string;
@@ -68,15 +68,14 @@ export function StackMetadataBar({
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-2 border-stroke-strong bg-bg-panel px-5 py-4">
 				{/* Repository Link */}
 				{stackUrl && (
-					<a
+					<UserAnchor
 						href={stackUrl}
 						target="_blank"
-						rel={userLinkRel(stackUrl)}
 						className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-accent-lime hover:text-accent-lime-strong transition-colors"
 					>
 						<GitBranch className="size-4" />
 						Repository
-					</a>
+					</UserAnchor>
 				)}
 
 				{stackUrl && hasAnyMeta && (
@@ -114,16 +113,15 @@ export function StackMetadataBar({
 				{hasResources && (
 					<div className="flex flex-wrap items-center gap-4">
 						{resources?.map((resource) => (
-							<a
+							<UserAnchor
 								key={resource.url}
 								href={resource.url}
 								target="_blank"
-								rel={userLinkRel(resource.url)}
 								className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-accent-lime hover:text-accent-lime-strong transition-colors"
 							>
 								<BookOpen className="size-3.5" />
 								{resource.label}
-							</a>
+							</UserAnchor>
 						))}
 					</div>
 				)}

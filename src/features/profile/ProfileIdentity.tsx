@@ -6,7 +6,7 @@ import { AvatarEditor } from "@/components/AvatarEditor";
 import { SYNC_LABEL_STATS, SYNC_LABEL_SYNC } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
 import type { PendingAvatar } from "@/features/stack-editor/types";
-import { userLinkRel } from "@/lib/userLink";
+import { UserAnchor } from "@/lib/userLink";
 import { cn } from "@/lib/utils";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -122,14 +122,13 @@ function ProfileIdentity({ profile, isOwner }: ProfileIdentityProps) {
 					<div className="flex items-center gap-2 text-fg-secondary">
 						<dt className="text-fg-muted">X</dt>
 						<dd>
-							<a
+							<UserAnchor
 								href={`https://x.com/${profile.xHandle}`}
 								target="_blank"
-								rel={userLinkRel(`https://x.com/${profile.xHandle}`)}
 								className="transition-colors hover:text-accent-lime"
 							>
 								@{profile.xHandle}
-							</a>
+							</UserAnchor>
 						</dd>
 					</div>
 				)}
@@ -142,14 +141,13 @@ function ProfileIdentity({ profile, isOwner }: ProfileIdentityProps) {
 							<Globe aria-hidden="true" className="size-3 text-fg-muted" />
 						</dt>
 						<dd>
-							<a
+							<UserAnchor
 								href={page.url}
 								target="_blank"
-								rel={userLinkRel(page.url)}
 								className="transition-colors hover:text-accent-lime"
 							>
 								{page.name}
-							</a>
+							</UserAnchor>
 						</dd>
 					</div>
 				))}

@@ -1524,3 +1524,42 @@ test.each(['pending', 'rejected', 'approved'] as const)('public stack destinatio
     expect(await owner.query(api.tools.listForEditor)).toMatchObject([{ websiteUrl, reviewStatus }])
   }
 })
+
+test('only unmarked stacks with published usage earn followed links for themselves and their profile', async () => {
+  const t = convexTest(schema, modules)
+  const handle = 'mixed'
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: handle, slug: handle })
+  const create = (name: string) => asCreator.mutation(api.stacks.create, { ...minimalCreateArgs, name })
+  const unsynced = await create('Unsynced')
+  const marked = await create('Marked')
+  const synced = await create('Synced')
+  const profile = () => t.query(api.creators.getByHandle, { handle })
+  const detail = (slug: string) => t.query(api.stacks.getBySlug, { slug })
+  const publish = (stackId: Id<'stacks'>) => t.run(ctx => ctx.db.insert('measuredDays', {
+    stackId, date: '2025-01-01', capturedAt: 1, receivedAt: 1,
+    aggregateVersion: 'measured-days/v1', fingerprint: 'private-fingerprint',
+    usage: { harnesses: [{
+      harness: 'codex', sessions: 1, projectKeys: [], subagentTokens: 0,
+      excludedTokens: { unpriced: 0, synthetic: 0 },
+      models: [{ model: 'unknown', tokens: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+    }] },
+  }))
+  expect((await profile())?.followUserLinks).toBe(false)
+  await publish(marked._id)
+  await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))
+  expect((await detail(marked.slug))?.followUserLinks).toBe(false)
+  expect((await profile())?.followUserLinks).toBe(false)
+  await publish(synced._id)
+  const page = await detail(synced.slug)
+  const mixed = await profile()
+  expect(page?.followUserLinks).toBe(true)
+  expect(mixed?.followUserLinks).toBe(true)
+  expect(JSON.stringify([page, mixed])).not.toContain('private-fingerprint')
+  expect((await detail(unsynced.slug))?.followUserLinks).toBe(false)
+  expect((await detail(marked.slug))?.followUserLinks).toBe(false)
+  await t.run(ctx => ctx.db.patch(synced._id, { isLowQuality: true }))
+  expect((await profile())?.followUserLinks).toBe(false)
+  await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: false }))
+  expect((await detail(marked.slug))?.followUserLinks).toBe(true)
+  expect((await profile())?.followUserLinks).toBe(true)
+})

@@ -1,3 +1,4 @@
+import { followUserLinks } from './lib/userLinks'
 import { mutation, query } from './_generated/server'
 import { v } from 'convex/values'
 import { findModelBySlugOrAlias } from './lib/modelLookup'
@@ -958,6 +959,7 @@ export const getBySlug = query({
   args: { slug: v.string() },
   returns: v.union(
     v.object({
+      followUserLinks: v.boolean(),
       _id: v.id('stacks'),
       _creationTime: v.number(),
       updatedAt: v.optional(v.number()),
@@ -1078,6 +1080,7 @@ export const getBySlug = query({
     const resolvedAvatar = await resolveCreatorAvatarUrl(ctx, creator)
 
     return {
+      followUserLinks: await followUserLinks(ctx, [stack]),
       _id: stack._id,
       _creationTime: stack._creationTime,
       updatedAt: stack.updatedAt ?? stack._creationTime,

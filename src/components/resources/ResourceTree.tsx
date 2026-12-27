@@ -11,7 +11,7 @@ import {
 	getResourceTypeIcon,
 	getResourceTypeLabel,
 } from "@/lib/resource-utils";
-import { userLinkRel } from "@/lib/userLink";
+import { UserAnchor } from "@/lib/userLink";
 import { cn } from "@/lib/utils";
 
 export interface ResourceTreeSelection {
@@ -516,14 +516,13 @@ function FileRow({
 			)}
 		>
 			{upstream ? (
-				<a
+				<UserAnchor
 					href={
 						upstream.path
 							? `${upstream.repoUrl}/tree/HEAD/${upstream.path}`
 							: upstream.repoUrl
 					}
 					target="_blank"
-					rel={userLinkRel(upstream.repoUrl)}
 					className="flex flex-1 items-center gap-2 px-3 py-1.5 pl-10 text-left text-fg-secondary transition-colors hover:bg-bg-panel-muted hover:text-fg-primary"
 				>
 					<span className="truncate font-mono text-xs">
@@ -534,12 +533,11 @@ function FileRow({
 						aria-hidden="true"
 						className="size-3 shrink-0 text-fg-muted"
 					/>
-				</a>
+				</UserAnchor>
 			) : pkg ? (
-				<a
+				<UserAnchor
 					href={packageHref(pkg)}
 					target="_blank"
-					rel={userLinkRel(packageHref(pkg))}
 					className="flex flex-1 items-center gap-2 px-3 py-1.5 pl-10 text-left text-fg-secondary transition-colors hover:bg-bg-panel-muted hover:text-fg-primary"
 				>
 					<span className="truncate font-mono text-xs">
@@ -553,7 +551,7 @@ function FileRow({
 						aria-hidden="true"
 						className="size-3 shrink-0 text-fg-muted"
 					/>
-				</a>
+				</UserAnchor>
 			) : (
 				<button
 					type="button"

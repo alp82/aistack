@@ -6,6 +6,7 @@ import { ProfilePage } from "@/features/profile/ProfilePage";
 import { OwnerViewsPanel } from "@/features/view-analytics/OwnerViewsPanel";
 import { seoMeta } from "@/lib/seo";
 import { useRecordView } from "@/lib/useRecordView";
+import { FollowUserLinks } from "@/lib/userLink";
 import { api } from "../../convex/_generated/api";
 
 /**
@@ -92,18 +93,20 @@ function CreatorProfileRoute() {
 	}
 
 	return (
-		<ProfilePage
-			profile={data.profile}
-			stacks={data.stacks}
-			ownProfile={ownProfile ?? null}
-			// ProfilePage renders this only for the owner, so a visitor never
-			// mounts the panel and never fires its query (#112).
-			ownerViewsSlot={
-				<>
-					<ProfileEfficiencyPreview />
-					<OwnerViewsPanel />
-				</>
-			}
-		/>
+		<FollowUserLinks value={data.followUserLinks}>
+			<ProfilePage
+				profile={data.profile}
+				stacks={data.stacks}
+				ownProfile={ownProfile ?? null}
+				// ProfilePage renders this only for the owner, so a visitor never
+				// mounts the panel and never fires its query (#112).
+				ownerViewsSlot={
+					<>
+						<ProfileEfficiencyPreview />
+						<OwnerViewsPanel />
+					</>
+				}
+			/>
+		</FollowUserLinks>
 	);
 }
