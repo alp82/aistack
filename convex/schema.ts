@@ -1064,6 +1064,7 @@ export default defineSchema({
     // The switch reads the pair - on with a stamp is on-and-working, on without
     // one is on-but-never-fired, which is the state an unupgraded CLI leaves.
     lastAutoSyncAt: v.optional(v.number()),
+    publicationHold: v.optional(v.literal(true)),
     isLowQuality: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1073,6 +1074,7 @@ export default defineSchema({
     // TODO: enforce one-stack-per-creator invariant
     .index('by_creatorId', ['creatorId'])
     .index('by_published', ['published'])
+    .index('by_publicationHold', ['publicationHold'])
     .index('by_isLowQuality', ['isLowQuality']),
 
   stackFlags: defineTable({

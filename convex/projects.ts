@@ -1,3 +1,4 @@
+import { canReadStack } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
 import type { Id } from './_generated/dataModel'
 import { v } from 'convex/values'
@@ -44,6 +45,8 @@ export const listByStack = query({
     })
   ),
   handler: async (ctx, args) => {
+    const stack = await ctx.db.get(args.stackId)
+    if (!stack || !(await canReadStack(ctx, stack))) return []
     const projects = await ctx.db
       .query('projects')
       .withIndex('by_stackId', (q) => q.eq('stackId', args.stackId))

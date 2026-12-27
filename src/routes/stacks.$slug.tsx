@@ -42,6 +42,7 @@ import { SITE_URL, seoMeta } from "@/lib/seo";
 import { useRecordView } from "@/lib/useRecordView";
 import { FollowUserLinks } from "@/lib/userLink";
 import { api } from "../../convex/_generated/api";
+import { extractShortId } from "../../convex/lib/ids";
 
 type ViewTool = {
 	_id: string;
@@ -134,22 +135,26 @@ function ViewLookupDataSync({
 
 export const Route = createFileRoute("/stacks/$slug")({
 	component: StackDetailsPage,
+	headers: () => ({ "Cache-Control": "private, no-store" }),
 	loader: async ({ context, params }) => {
 		// The two measured reads seed the hero tile, the nav stat and section 01
 		// for server rendering: the 30-day all-machines usage fold and the
 		// all-machine Stats projection.
+		// Keep the name out of serialized query keys on a 404.
+		const slug = extractShortId(params.slug);
 		const [stack, usage, stats] = await Promise.all([
-			context.queryClient.ensureQueryData(
-				convexQuery(api.stacks.getBySlug, { slug: params.slug }),
-			),
+			context.queryClient.fetchQuery({
+				...convexQuery(api.stacks.getBySlug, { slug }),
+				staleTime: 0,
+			}),
 			context.queryClient.ensureQueryData(
 				convexQuery(api.measured.getUsageByStackSlug, {
-					slug: params.slug,
+					slug,
 					range: PAGE_RANGE,
 				}),
 			),
 			context.queryClient.ensureQueryData(
-				convexQuery(api.workflow.getStatsByStackSlug, { slug: params.slug }),
+				convexQuery(api.workflow.getStatsByStackSlug, { slug }),
 			),
 		]);
 		if (!stack) throw notFound();
@@ -181,7 +186,7 @@ export const Route = createFileRoute("/stacks/$slug")({
 				description,
 				url: `/stacks/${stack.slug}`,
 				image: ogImageUrl,
-				noindex: stack.isLowQuality,
+				noindex: !!stack.previewAs || stack.isLowQuality,
 				imageWidth: "1200",
 				imageHeight: "630",
 				keywords: `${stack.name}, AI stack, ${stack.tools.map((t: ViewTool) => t.name).join(", ")}`,
@@ -202,18 +207,23 @@ function StackDetailsPage() {
 		usage: loadedUsage,
 		stats: loadedStats,
 	} = Route.useLoaderData();
-	const stack = useQuery(api.stacks.getBySlug, { slug }) ?? loadedStack;
+	const liveStack = useQuery(api.stacks.getBySlug, { slug });
+	const stack = liveStack === undefined ? loadedStack : liveStack;
 	// Deduped daily visitors (#78). Counted on MOUNT and keyed by document id, so
 	// a slug rename keeps the page's history.
-	useRecordView("stack", stack?._id);
+	useRecordView("stack", stack?.previewAs ? undefined : stack?._id);
 	const me = useQuery(api.creators.getMe);
-	const upvoteStatus = useQuery(
+	const votes = useQuery(
 		api.stacks.getUpvoteStatus,
-		stack ? { stackId: stack._id } : "skip",
+		stack && !stack.previewAs ? { stackId: stack._id } : "skip",
 	);
+	const upvoteStatus =
+		stack?.previewAs === "owner"
+			? { isOwner: true, upvoted: false, count: 0, currentUserId: null }
+			: votes;
 	const reportStatus = useQuery(
 		api.stacks.getReportStatus,
-		stack ? { stackId: stack._id } : "skip",
+		stack && !stack.previewAs ? { stackId: stack._id } : "skip",
 	);
 	const toggleUpvote = useMutation(api.stacks.toggleUpvote);
 	const reportStack = useMutation(api.stacks.reportStack);

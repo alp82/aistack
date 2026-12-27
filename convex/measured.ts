@@ -1,3 +1,4 @@
+import { isPublicStack, releaseHold } from './lib/stackVisibility'
 import {
   foldUsageDays,
   MEASURED_DAYS_V1,
@@ -492,12 +493,30 @@ async function acceptPayload(
   if (machine !== undefined) {
     await ensureMachineOrdinal(ctx, stackId, machine, receivedAt)
   }
-  // A sync reopens the stack's reports, like a meaningful edit does: the
-  // low-quality mark drops and the flags stay, so the stack returns to the
-  // admin queue for a fresh call. This is the one path in, so every sync
-  // route gets the same behavior.
-  await reopenStackReports(ctx, stackId)
   return { receivedAt }
+}
+
+// Run once at commit, never during validation or an interrupted day batch.
+// Existing public stacks retain the report reopening behavior.
+async function completeStackSync(
+  ctx: MutationCtx,
+  stack: Doc<'stacks'>,
+  machine: string | undefined,
+  payloads: Payload[],
+) {
+  if (isPublicStack(stack)) return reopenStackReports(ctx, stack._id)
+  if (stack.isLowQuality) return
+  if (payloads.some(({ activity }) => activity.sessions > 0 || activity.totalTokens > 0)) {
+    return releaseHold(ctx, stack)
+  }
+  // An initial history upload can predate the snapshot window. The HTTP
+  // finalization call has already stored the days and carries an empty array.
+  for await (const day of ctx.db.query('measuredDays').withIndex('by_stack_machine_date',
+    q => q.eq('stackId', stack._id).eq('machine', machine))) {
+    if (day.usage?.harnesses.some(h => h.sessions > 0 || h.models.some(m => totalOfTokens(m.tokens) > 0))) {
+      return releaseHold(ctx, stack)
+    }
+  }
 }
 
 /**
@@ -554,6 +573,7 @@ export const publishSnapshot = internalMutation({
       receivedAt: inserted.receivedAt,
       cliVersion: undefined,
     })
+    await completeStackSync(ctx, stack, args.machine, [args.payload])
     await scheduleRollupRefresh(ctx, args.stackId)
     return inserted
   },
@@ -636,7 +656,7 @@ export async function publicStackBySlug(ctx: QueryCtx, slug: string) {
     .query('stacks')
     .withIndex('by_shortId', (q) => q.eq('shortId', extractShortId(slug)))
     .first()
-  if (!stack) return null
+  if (!stack || !isPublicStack(stack)) return null
   return stack
 }
 
@@ -2089,6 +2109,8 @@ export const publishForToken = internalMutation({
       receivedAt,
       cliVersion,
     })
+
+    await completeStackSync(ctx, stack, token.name, payloads)
 
     // The leaderboard's rollup of this stack (ADR-0014), recomputed in its own
     // mutation once this one commits. Once per publish, after every inventory

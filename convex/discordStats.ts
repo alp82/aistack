@@ -1,3 +1,4 @@
+import { isDiscoverable, isPublicStack } from './lib/stackVisibility'
 import {
   harnessLabel,
   HARNESS_NAMES,
@@ -150,7 +151,7 @@ export const resolveCreator = internalQuery({
         .query('stacks')
         .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id))
         .collect(),
-    ).find((stack) => !args.unflaggedOnly || stack.isLowQuality !== true)
+    ).find((stack) => args.unflaggedOnly ? isDiscoverable(stack) : isPublicStack(stack))
     if (!stack) return { kind: 'no-stack' as const, creatorId: creator._id }
     return {
       kind: 'target' as const,
@@ -205,7 +206,7 @@ export const searchCreators = internalQuery({
         .query('stacks')
         .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id))
         .collect()
-      if (!stacks.some((stack) => stack.isLowQuality !== true)) continue
+      if (!stacks.some(isDiscoverable)) continue
       choices.push({
         creatorId: creator._id,
         handle: creator.slug,
@@ -365,7 +366,7 @@ export const readAnswer = internalQuery({
       ctx.db.get(args.creatorId),
       ctx.db.get(args.stackId),
     ])
-    if (!creator || !stack || stack.creatorId !== creator._id) return null
+    if (!creator || !stack || !isPublicStack(stack) || stack.creatorId !== creator._id) return null
     const [rows, catalog, subscriptions] = await Promise.all([
       ctx.db
         .query('measuredDays')

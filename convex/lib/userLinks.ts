@@ -1,3 +1,4 @@
+import { isDiscoverable } from './stackVisibility'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 
@@ -5,7 +6,7 @@ import type { QueryCtx } from '../_generated/server'
 // Workflow-only days do not establish published usage.
 export async function followUserLinks(ctx: QueryCtx, stacks: Doc<'stacks'>[]): Promise<boolean> {
   for (const stack of stacks) {
-    if (stack.isLowQuality) continue
+    if (!isDiscoverable(stack)) continue
     const day = await ctx.db
       .query('measuredDays')
       .withIndex('by_stack', (q) => q.eq('stackId', stack._id))

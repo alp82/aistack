@@ -1,3 +1,4 @@
+import { isDiscoverable } from './lib/stackVisibility'
 import { v } from 'convex/values'
 import type { Id } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
@@ -175,7 +176,7 @@ async function visibleStack(
 
   const stack = await ctx.db.get(stackId)
   let visible: VisibleStack | null = null
-  if (stack && stack.isLowQuality !== true) {
+  if (stack && isDiscoverable(stack)) {
     const creator = await ctx.db.get(stack.creatorId)
     visible = {
       name: stack.name,

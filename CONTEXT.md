@@ -8,7 +8,7 @@ names for the domain. Definitions say what a term is, not how the code does it.
 ### Stacks
 
 **Stack**:
-A public page describing one creator's AI setup. A stack is public from the moment it is created and has no draft or unpublished state.
+A page describing one creator's AI setup. Only the creator and admin can see a new stack until it lists an approved tool, receives measured usage or gets admin approval. A low quality mark blocks release. See [ADR-0015](docs/adr/0015-hold-new-stacks-until-use.md).
 _Avoid_: Draft stack, unpublished stack
 
 **Unsaved stack**:

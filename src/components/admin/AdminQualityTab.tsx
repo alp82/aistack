@@ -9,6 +9,8 @@ import {
 } from "./optimisticUpdates";
 
 export function AdminQualityTab() {
+	const hiddenStacks = useQuery(api.admin.getHiddenStacks);
+	const approveStack = useMutation(api.admin.approveStack);
 	const flaggedStacks = useQuery(api.admin.getFlaggedStacks);
 	const lowQualityStacks = useQuery(api.admin.getLowQualityStacks);
 	const markStackLowQuality = useMutation(
@@ -42,6 +44,52 @@ export function AdminQualityTab() {
 					{error}
 				</p>
 			)}
+			<section className="mx-auto max-w-6xl px-4 pt-12 sm:px-6">
+				<h2 className="mb-6 text-2xl font-bold text-fg-primary">
+					Hidden stacks
+				</h2>
+				{hiddenStacks?.length === 0 && (
+					<p className="font-mono text-sm text-fg-muted">
+						No hidden stacks awaiting review
+					</p>
+				)}
+				{hiddenStacks?.map((stack) => (
+					<div
+						key={stack._id}
+						className="mb-4 flex flex-wrap items-center justify-between gap-4 border-2 border-stroke-subtle bg-bg-panel p-6"
+					>
+						<div className="min-w-0 break-words">
+							<a
+								href={`/stacks/${stack.slug}`}
+								className="font-mono font-semibold text-fg-primary underline hover:text-accent-lime"
+							>
+								{stack.name}
+							</a>
+							<p className="mt-1 text-sm text-fg-secondary">{stack.oneLiner}</p>
+						</div>
+						<div className="flex flex-wrap gap-3 font-mono text-xs font-semibold">
+							<button
+								type="button"
+								className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
+								onClick={() =>
+									runAction(() => approveStack({ stackId: stack._id }))
+								}
+							>
+								Approve
+							</button>
+							<button
+								type="button"
+								className="border-2 border-orange-400 px-4 py-2 text-orange-400 hover:bg-orange-400/10"
+								onClick={() =>
+									runAction(() => markStackLowQuality({ stackId: stack._id }))
+								}
+							>
+								Mark Low Quality
+							</button>
+						</div>
+					</div>
+				))}
+			</section>
 			{/* Flagged Stacks Section */}
 			<section className="py-12 sm:py-16">
 				<div className="mx-auto max-w-6xl px-4 sm:px-6">

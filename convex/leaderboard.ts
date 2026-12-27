@@ -1,3 +1,4 @@
+import { isDiscoverable } from './lib/stackVisibility'
 import {
   inDateRange,
   rangeDates,
@@ -452,7 +453,7 @@ async function readRollupPopulation(ctx: QueryCtx, now: number) {
   const visible: { stack: Doc<'stacks'>; rollup: Doc<'leaderboardRollups'> }[] = []
   rollups.forEach((rollup, i) => {
     const stack = stacks[i]
-    if (!stack || stack.isLowQuality === true || seen.has(stack._id)) return
+    if (!stack || !isDiscoverable(stack) || seen.has(stack._id)) return
     seen.add(stack._id)
     visible.push({ stack, rollup })
   })

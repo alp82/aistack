@@ -1,3 +1,4 @@
+import { awaitingReview, isPublicStack, releaseHold } from './lib/stackVisibility'
 import { mutation, query, type QueryCtx } from './_generated/server'
 import { v } from 'convex/values'
 import type { Id } from './_generated/dataModel'
@@ -120,7 +121,7 @@ export const getPendingReviewCount = query({
       if (stack && !stack.isLowQuality) pendingFlaggedStacks++
     }
 
-    return tools.length + bundles.length + models.length + editSuggestions.length + pendingFlaggedStacks
+    return tools.length + bundles.length + models.length + editSuggestions.length + pendingFlaggedStacks + (await awaitingReview(ctx)).length
   },
 })
 
@@ -164,7 +165,7 @@ export const getQualityTabCount = query({
       const stack = await ctx.db.get(stackId)
       if (stack && !stack.isLowQuality) count++
     }
-    return count
+    return count + (await awaitingReview(ctx)).length
   },
 })
 
@@ -243,6 +244,13 @@ export const approveTool = mutation({
       throw new Error('Unauthorized')
     }
 
+    const tool = await ctx.db.get(args.toolId)
+    if (!tool) throw new Error('Tool not found')
+    for (const stack of await awaitingReview(ctx)) {
+      if (stack.toolSubscriptions.some((sub) => sub.toolSlug === tool.slug)) {
+        await releaseHold(ctx, stack)
+      }
+    }
     await ctx.db.patch(args.toolId, {
       reviewStatus: 'approved',
       updatedAt: Date.now(),
@@ -680,6 +688,29 @@ export const rejectToolEditSuggestion = mutation({
       reviewedAt: Date.now(),
       reviewedBy: user?.subject,
     })
+  },
+})
+
+export const getHiddenStacks = query({
+  args: {},
+  handler: async (ctx) => {
+    if (!(await isAdmin(ctx))) return null
+    return (await awaitingReview(ctx)).map((stack) => ({
+      _id: stack._id,
+      slug: `${stack.slug}-${stack.shortId}`,
+      name: stack.name,
+      oneLiner: stack.oneLiner,
+    }))
+  },
+})
+
+export const approveStack = mutation({
+  args: { stackId: v.id('stacks') },
+  handler: async (ctx, { stackId }) => {
+    if (!(await isAdmin(ctx))) throw new Error('Unauthorized')
+    const stack = await ctx.db.get(stackId)
+    if (!stack || isPublicStack(stack) || stack.isLowQuality) throw new Error('Stack is no longer awaiting review')
+    await releaseHold(ctx, stack)
   },
 })
 

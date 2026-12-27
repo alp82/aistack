@@ -550,3 +550,20 @@ describe("measured against authored", () => {
 		expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
 	});
 });
+
+it("explains the hold and removes public actions before sharing is possible", () => {
+	render(
+		<StackHeader
+			{...props({
+				stack: withStack({ previewAs: "owner" }),
+				upvoteStatus: OWNER,
+			})}
+		/>,
+	);
+	expect(screen.getByText("Only you can see this stack.")).toBeInTheDocument();
+	expect(
+		screen.getByText(/add a tool you use.*sync your usage/i),
+	).toBeInTheDocument();
+	expect(screen.queryByTestId("share-menu")).toBeNull();
+	expect(screen.queryByRole("button", { name: /upvote|report/i })).toBeNull();
+});

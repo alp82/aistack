@@ -1,3 +1,4 @@
+import { canReadStack } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
 import { v } from 'convex/values'
 import { Resource as ResourceValidator, ResourceInput } from './schema'
@@ -197,7 +198,7 @@ export const getResourceBrowserContext = query({
     // gracefully to the not-found empty shape instead of throwing.
     const stackId = ctx.db.normalizeId('stacks', args.target.id)
     const stack = stackId ? await ctx.db.get(stackId) : null
-    if (!stack) {
+    if (!stack || !(await canReadStack(ctx, stack))) {
       return {
         stackResources: [],
         stackName: '',

@@ -1,3 +1,4 @@
+import { isPublicStack } from './lib/stackVisibility'
 // The view-counting write side (#77, map #76).
 //
 // What the number means: `IP + User-Agent` merges people behind one NAT and
@@ -52,12 +53,17 @@ async function ownerOf(
     const creatorId = ctx.db.normalizeId('creators', targetId)
     if (!creatorId) return { exists: false, userId: null }
     const creator = await ctx.db.get(creatorId)
+    if (creator) {
+      const stacks = await ctx.db.query('stacks')
+        .withIndex('by_creatorId', (q) => q.eq('creatorId', creatorId)).collect()
+      if (stacks.length && !stacks.some(isPublicStack)) return { exists: false, userId: null }
+    }
     return { exists: creator !== null, userId: creator?.userId ?? null }
   }
   const stackId = ctx.db.normalizeId('stacks', targetId)
   if (!stackId) return { exists: false, userId: null }
   const stack = await ctx.db.get(stackId)
-  if (!stack) return { exists: false, userId: null }
+  if (!stack || !isPublicStack(stack)) return { exists: false, userId: null }
   const creator = await ctx.db.get(stack.creatorId)
   return { exists: true, userId: creator?.userId ?? null }
 }

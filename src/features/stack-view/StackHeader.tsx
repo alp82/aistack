@@ -102,6 +102,27 @@ export function StackHeader({
 
 	return (
 		<header className="bg-bg-canvas">
+			{stack.previewAs && (
+				<div className="border-y border-accent-lime/40 bg-accent-lime/5">
+					<p
+						className={cn(
+							"mx-auto px-6 py-4 text-sm text-fg-primary",
+							STACK_WIDTH,
+						)}
+					>
+						<strong className="mr-2 font-mono text-accent-lime">
+							{stack.previewAs === "owner"
+								? "Only you can see this stack."
+								: "Admin preview."}
+						</strong>{" "}
+						{stack.previewAs === "admin"
+							? "This stack is hidden from the public."
+							: stack.isLowQuality
+								? "An admin needs to review it before it can go public."
+								: "Add a tool you use from the approved catalog or sync your usage to make it public."}
+					</p>
+				</div>
+			)}
 			{/* The patterned block holds the hero only. The warning bands render
 			    after it, so the grid never tints them. */}
 			<div className="relative pt-10 pb-8 md:pt-14 md:pb-9">
@@ -220,20 +241,22 @@ export function StackHeader({
 						    column is a flex stack, so the stamp row sits at the bottom of
 						    whichever column is taller. */}
 						<div className="grid grid-cols-2 gap-2.5 lg:flex lg:flex-col">
-							<div className="col-span-2 flex items-stretch gap-2 lg:col-span-1">
-								<UpvoteAction
-									status={upvoteStatus}
-									upvotersData={upvotersData}
-									upvoting={upvoting}
-									onUpvote={onUpvote}
-									onHover={onUpvoteHover}
-								/>
-								<ShareMenu
-									slug={stack.slug}
-									className="flex"
-									triggerVariant="ghost"
-								/>
-							</div>
+							{!stack.previewAs && (
+								<div className="col-span-2 flex items-stretch gap-2 lg:col-span-1">
+									<UpvoteAction
+										status={upvoteStatus}
+										upvotersData={upvotersData}
+										upvoting={upvoting}
+										onUpvote={onUpvote}
+										onHover={onUpvoteHover}
+									/>
+									<ShareMenu
+										slug={stack.slug}
+										className="flex"
+										triggerVariant="ghost"
+									/>
+								</div>
+							)}
 							<HoverCard
 								mode="wrapper"
 								position="below"
@@ -308,7 +331,7 @@ export function StackHeader({
 										updated <RelativeTime at={reading.receivedAt} />
 									</span>
 								)}
-								{!upvoteStatus?.isOwner && (
+								{!stack.previewAs && !upvoteStatus?.isOwner && (
 									<button
 										type="button"
 										onClick={onReport}

@@ -1,4 +1,5 @@
 import { followUserLinks } from './lib/userLinks'
+import { isDiscoverable, isPublicStack, listsApprovedTool, previewRole, releaseHold } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
 import { v } from 'convex/values'
 import { findModelBySlugOrAlias } from './lib/modelLookup'
@@ -204,7 +205,7 @@ export const listSitemapEntries = query({
       ctx.db.query('stacks').collect(),
     ])
     const creatorIds = new Set(creators.map((creator) => creator._id))
-    const indexable = stacks.filter((stack) => !stack.isLowQuality && creatorIds.has(stack.creatorId))
+    const indexable = stacks.filter((stack) => isDiscoverable(stack) && creatorIds.has(stack.creatorId))
     const indexedCreators = new Set(indexable.map((stack) => stack.creatorId))
     return {
       stackSlugs: indexable.map((stack) => `${stack.slug}-${stack.shortId}`),
@@ -241,7 +242,7 @@ export const listPublic = query({
     })
   ),
   handler: async (ctx) => {
-    const stacks = await ctx.db.query('stacks').collect()
+    const stacks = (await ctx.db.query('stacks').collect()).filter(isPublicStack)
 
     const maybeResults = await Promise.all(
       stacks.map(async (stack) => {
@@ -436,6 +437,7 @@ export const create = mutation({
 
     const now = Date.now()
     const id = await ctx.db.insert('stacks', {
+      publicationHold: await listsApprovedTool(ctx, args.toolSubscriptions) ? undefined : true,
       name: args.name,
       slug,
       shortId,
@@ -523,7 +525,7 @@ export const update = mutation({
       args.bundleSubscriptions !== undefined ||
       args.modelSubscriptions !== undefined
     // Reopens the reports: the mark drops, the flags stay, the admin re-judges.
-    if (meaningfulChange && stack.isLowQuality) patch.isLowQuality = false
+    if (meaningfulChange && isPublicStack(stack) && stack.isLowQuality) patch.isLowQuality = false
 
     if (args.toolSubscriptions !== undefined) patch.toolSubscriptions = args.toolSubscriptions
     if (args.bundleSubscriptions !== undefined) patch.bundleSubscriptions = args.bundleSubscriptions
@@ -536,6 +538,9 @@ export const update = mutation({
     patch.fixedTotal = pricing.fixedTotal
     patch.hasUsageComponent = pricing.hasUsageComponent
 
+    if (!isPublicStack(stack) && args.toolSubscriptions && await listsApprovedTool(ctx, subs)) {
+      await releaseHold(ctx, stack)
+    }
     await ctx.db.patch(args.stackId, patch)
 
     // Composition only. Prose edits are excluded, which keeps authoring noise
@@ -738,7 +743,7 @@ export const getLandingStats = query({
     toolCount: v.number(),
   }),
   handler: async (ctx) => {
-    const stacks = await ctx.db.query('stacks').collect()
+    const stacks = (await ctx.db.query('stacks').collect()).filter(isPublicStack)
 
     const toolIds = new Set<string>()
     let totalCost = 0
@@ -784,7 +789,7 @@ export const toggleUpvote = mutation({
 
     // Prevent users from upvoting their own stack
     const stack = await ctx.db.get(args.stackId)
-    if (!stack) throw new Error('Stack not found')
+    if (!stack || !isPublicStack(stack)) throw new Error('Stack not found')
     const creator = await ctx.db.get(stack.creatorId)
     if (creator && creator.userId === userId) {
       throw new Error('You cannot upvote your own stack')
@@ -832,6 +837,10 @@ export const getUpvoteStatus = query({
     const user = await ctx.auth.getUserIdentity()
     const userId = user ? user.tokenIdentifier.split('|')[1] : null
 
+    const stack = await ctx.db.get(args.stackId)
+    if (!stack || !isPublicStack(stack)) {
+      return { upvoted: false, count: 0, isOwner: false, currentUserId: userId }
+    }
     const upvotes = await ctx.db
       .query('stackUpvotes')
       .withIndex('by_stackId', (q) => q.eq('stackId', args.stackId))
@@ -844,11 +853,8 @@ export const getUpvoteStatus = query({
     // Check if user owns this stack
     let isOwner = false
     if (userId) {
-      const stack = await ctx.db.get(args.stackId)
-      if (stack) {
-        const creator = await ctx.db.get(stack.creatorId)
-        isOwner = creator?.userId === userId
-      }
+      const creator = await ctx.db.get(stack.creatorId)
+      isOwner = creator?.userId === userId
     }
 
     return { upvoted, count: upvotes.length, isOwner, currentUserId: userId }
@@ -866,6 +872,8 @@ export const getUpvoters = query({
     })),
   }),
   handler: async (ctx, args) => {
+    const stack = await ctx.db.get(args.stackId)
+    if (!stack || !isPublicStack(stack)) return { totalCount: 0, upvoters: [] }
     const allUpvotes = await ctx.db
       .query('stackUpvotes')
       .withIndex('by_stackId', (q) => q.eq('stackId', args.stackId))
@@ -905,7 +913,7 @@ export const reportStack = mutation({
     const userId = user.tokenIdentifier.split('|')[1]
 
     const stack = await ctx.db.get(args.stackId)
-    if (!stack) throw new Error('Stack not found')
+    if (!stack || !isPublicStack(stack)) throw new Error('Stack not found')
 
     const creator = await ctx.db.get(stack.creatorId)
     if (creator && creator.userId === userId) throw new Error('You cannot report your own stack')
@@ -929,6 +937,8 @@ export const unreportStack = mutation({
     if (!user) throw new Error('Not authenticated')
     const userId = user.tokenIdentifier.split('|')[1]
 
+    const stack = await ctx.db.get(args.stackId)
+    if (!stack || !isPublicStack(stack)) return { reported: false }
     const existing = await ctx.db
       .query('stackFlags')
       .withIndex('by_stackId_userId', (q) => q.eq('stackId', args.stackId).eq('userId', userId))
@@ -945,6 +955,8 @@ export const getReportStatus = query({
     const user = await ctx.auth.getUserIdentity()
     const userId = user ? user.tokenIdentifier.split('|')[1] : null
 
+    const stack = await ctx.db.get(args.stackId)
+    if (!stack || !isPublicStack(stack)) return { reported: false, flagCount: 0 }
     const flags = await ctx.db
       .query('stackFlags')
       .withIndex('by_stackId', (q) => q.eq('stackId', args.stackId))
@@ -978,6 +990,7 @@ export const getBySlug = query({
       tools: v.array(ToolValidator),
       bundles: v.array(BundleValidator),
       models: v.array(ModelValidator),
+      previewAs: v.optional(v.union(v.literal('owner'), v.literal('admin'))),
       isLowQuality: v.optional(v.boolean()),
     }),
     v.null()
@@ -990,9 +1003,10 @@ export const getBySlug = query({
       .first()
 
     if (!stack) return null
-
     const creator = await ctx.db.get(stack.creatorId)
     if (!creator) return null
+    const previewAs = isPublicStack(stack) ? undefined : await previewRole(ctx, creator)
+    if (previewAs === null) return null
 
     const toolEntries = await Promise.all(
       stack.toolSubscriptions.map(async (sub) => {
@@ -1107,6 +1121,7 @@ export const getBySlug = query({
       tools,
       bundles,
       models,
+      previewAs: previewAs ?? undefined,
       isLowQuality: stack.isLowQuality,
     }
   },
@@ -1136,7 +1151,7 @@ export const getPublicSummary = query({
       .withIndex('by_shortId', (q) => q.eq('shortId', shortId))
       .first()
 
-    if (!stack) return null
+    if (!stack || !isPublicStack(stack)) return null
 
     const pricing = await calculateStackPricing(ctx, stack.toolSubscriptions, stack.bundleSubscriptions ?? [])
 

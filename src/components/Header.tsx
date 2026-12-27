@@ -98,6 +98,11 @@ export default function Header() {
 	const queryClient = useQueryClient();
 	const routerState = useRouterState();
 	const currentPath = routerState.location.pathname;
+	// A stack resolves by short ID. Keep its name out of sign-in links on 404 pages.
+	const redirect = currentPath.replace(
+		/^\/stacks\/[^/]+-([a-z0-9]{6})$/,
+		"/stacks/$1",
+	);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
@@ -395,7 +400,7 @@ export default function Header() {
 								</Link>
 								<Link
 									to="/signin"
-									search={{ redirect: currentPath }}
+									search={{ redirect }}
 									className="inline-flex items-center gap-2 border-2 border-stroke-strong bg-bg-panel px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-[0.12em] text-fg-primary transition-colors hover:border-accent-lime hover:text-accent-lime"
 								>
 									Sign In
@@ -575,7 +580,7 @@ export default function Header() {
 									</Link>
 									<Link
 										to="/signin"
-										search={{ redirect: currentPath }}
+										search={{ redirect }}
 										onClick={() => setMobileMenuOpen(false)}
 										className="inline-flex items-center gap-2 border-2 border-stroke-strong bg-bg-panel px-3 py-2 font-mono text-xs font-semibold uppercase tracking-[0.12em] text-fg-primary transition-colors hover:border-accent-lime hover:text-accent-lime"
 									>

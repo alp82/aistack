@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ADMIN_EMAILS } from './lib/admin'
 import { convexTest } from 'convex-test'
 import { expect, test } from 'vitest'
 import schema from './schema'
@@ -1484,11 +1485,14 @@ test('sitemap and profile indexing track marks without hiding stack pages or car
   }
   await check([], 0)
   const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
+  const admin = t.withIdentity({ email: ADMIN_EMAILS[0] })
+  await admin.mutation(api.admin.approveStack, { stackId: first._id })
   await check([first.slug], 1)
   await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
   await check([], 1)
   expect((await t.query(api.stacks.getBySlug, { slug: first.slug }))?.isLowQuality).toBe(true)
   const second = await asCreator.mutation(api.stacks.create, { ...minimalCreateArgs, name: 'Another' })
+  await admin.mutation(api.admin.approveStack, { stackId: second._id })
   await check([second.slug], 2)
   await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: false }))
   await check([first.slug, second.slug], 2)
@@ -1533,6 +1537,11 @@ test('only unmarked stacks with published usage earn followed links for themselv
   const unsynced = await create('Unsynced')
   const marked = await create('Marked')
   const synced = await create('Synced')
+  const hidden = await create('Hidden')
+  const admin = t.withIdentity({ email: ADMIN_EMAILS[0] })
+  for (const { _id: stackId } of [unsynced, marked, synced]) {
+    await admin.mutation(api.admin.approveStack, { stackId })
+  }
   const profile = () => t.query(api.creators.getByHandle, { handle })
   const detail = (slug: string) => t.query(api.stacks.getBySlug, { slug })
   const publish = (stackId: Id<'stacks'>) => t.run(ctx => ctx.db.insert('measuredDays', {
@@ -1544,6 +1553,11 @@ test('only unmarked stacks with published usage earn followed links for themselv
       models: [{ model: 'unknown', tokens: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } }],
     }] },
   }))
+  expect((await profile())?.followUserLinks).toBe(false)
+  // Day batches can arrive before a sync completes.
+  await publish(hidden._id)
+  expect(await detail(hidden.slug)).toBeNull()
+  expect((await asCreator.query(api.stacks.getBySlug, { slug: hidden.slug }))?.followUserLinks).toBe(false)
   expect((await profile())?.followUserLinks).toBe(false)
   await publish(marked._id)
   await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))

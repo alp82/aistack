@@ -1,4 +1,5 @@
 import { followUserLinks } from './lib/userLinks'
+import { previewRole, isDiscoverable, isPublicStack } from './lib/stackVisibility'
 import { orderCreatorStacks } from './lib/creatorOrder'
 import { v } from 'convex/values'
 import { validateHandle } from '../src/lib/handle'
@@ -227,10 +228,8 @@ export const landStagedAvatar = mutation({
 })
 
 /**
- * Public profile payload for `/@handle`. Auth-independent - the SSR prefetch
- * runs unauthenticated, so this never varies by viewer (owner state lives in
- * the client-only `getOwnProfileView`, mirroring the stacks.$slug precedent).
- * Public stacks, most-recent first.
+ * Profile cards follow stack visibility. Only the owner and admin can
+ * preview a profile whose stacks are all hidden.
  */
 export const getByHandle = query({
   args: { handle: v.string() },
@@ -264,11 +263,14 @@ export const getByHandle = query({
       .query('stacks')
       .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id))
       .collect()
-    const ordered = orderCreatorStacks(allStacks)
+    const visible = allStacks.filter(isPublicStack)
+    const preview = visible.length < allStacks.length && await previewRole(ctx, creator)
+    if (!preview && allStacks.length && !visible.length) return null
+    const ordered = orderCreatorStacks(preview ? allStacks : visible)
     const stacks = await Promise.all(ordered.map((s) => toStackCard(ctx, s)))
 
     return {
-      followUserLinks: await followUserLinks(ctx, allStacks),
+      followUserLinks: await followUserLinks(ctx, visible),
       profile: {
         _id: creator._id,
         name: creator.name,
@@ -280,7 +282,7 @@ export const getByHandle = query({
         avatarUrl: await resolveCreatorAvatarUrl(ctx, creator),
         joinedAt: creator.createdAt,
       },
-      hasIndexableStack: allStacks.some((stack) => !stack.isLowQuality),
+      hasIndexableStack: visible.some(isDiscoverable),
       stacks,
     }
   },

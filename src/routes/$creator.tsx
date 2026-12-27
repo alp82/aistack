@@ -20,12 +20,10 @@ export const Route = createFileRoute("/$creator")({
 	},
 	loader: async ({ context, params }) => {
 		const handle = params.creator.slice(1);
-		// Auth-independent query - safe to seed the SSR cache (owner state
-		// lives in the client-only getOwnProfileView, per the stacks.$slug
-		// precedent).
-		const data = await context.queryClient.ensureQueryData(
-			convexQuery(api.creators.getByHandle, { handle }),
-		);
+		const data = await context.queryClient.fetchQuery({
+			...convexQuery(api.creators.getByHandle, { handle }),
+			staleTime: 0,
+		});
 		return { data };
 	},
 	head: ({ loaderData }) => {
@@ -50,13 +48,16 @@ export const Route = createFileRoute("/$creator")({
 			}),
 		};
 	},
+	headers: () => ({ "Cache-Control": "private, no-store" }),
 	component: CreatorProfileRoute,
 });
 
 function CreatorProfileRoute() {
 	const { creator } = Route.useParams();
 	const handle = creator.slice(1);
-	const data = useQuery(api.creators.getByHandle, { handle });
+	const { data: loaded } = Route.useLoaderData();
+	const live = useQuery(api.creators.getByHandle, { handle });
+	const data = live === undefined && loaded === null ? null : live;
 	// Client-only owner query - never part of the SSR payload, so the shared
 	// cache can't seed with an owner view.
 	const ownProfile = useQuery(api.creators.getOwnProfileView, { handle });
