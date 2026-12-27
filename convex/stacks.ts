@@ -1,8 +1,9 @@
 import { followUserLinks } from './lib/userLinks'
 import { isDiscoverable, isPublicStack, listsApprovedTool, previewRole, releaseHold } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
-import { insertPendingTool, ToolSubmission } from './lib/toolSubmission'
-import { v } from 'convex/values'
+import { MAX_DRAFT_TOOLS, TOOL_LIMIT_MESSAGE } from '../src/lib/toolSubmission'
+import { insertPendingTool, submissionBlock, ToolSubmission } from './lib/toolSubmission'
+import { ConvexError, v } from 'convex/values'
 import { findModelBySlugOrAlias } from './lib/modelLookup'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import type { Id } from './_generated/dataModel'
@@ -431,6 +432,13 @@ export const create = mutation({
       .withIndex('by_userId', (q) => q.eq('userId', userId))
       .first()
     if (!creator) throw new Error('Creator profile not found. Create one first.')
+
+    const draftCount = args.toolSubscriptions.filter(sub => sub.draftTool).length
+    if (draftCount > MAX_DRAFT_TOOLS) throw new ConvexError(TOOL_LIMIT_MESSAGE)
+    if (draftCount) {
+      const block = await submissionBlock(ctx, userId, 'draft')
+      if (block) throw new ConvexError(block)
+    }
 
     // Resolve draft keys before pricing. A later error rolls back every pending tool.
     const toolSubscriptions = []

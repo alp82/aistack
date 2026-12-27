@@ -1,5 +1,4 @@
-import { useMutation } from "convex/react";
-import { ConvexError } from "convex/values";
+import { useConvex, useMutation } from "convex/react";
 import { Check, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import {
@@ -11,6 +10,7 @@ import {
 	type TierFormData,
 } from "@/components/forms/tierForm";
 import { categoryConfig, type ToolCategory } from "@/config/categoryConfig";
+import { submissionError, TOOL_LIMIT_MESSAGE } from "@/lib/toolSubmission";
 import type { DraftTool } from "@/lib/toolTiers";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -87,6 +87,7 @@ export function AddToolForm({
 }: AddToolFormProps) {
 	const nameId = useId();
 	const websiteId = useId();
+	const convex = useConvex();
 	const createTool = useMutation(api.tools.create);
 	const updateToolAdmin = useMutation(api.admin.updateToolFull);
 	const [name, setName] = useState("");
@@ -231,20 +232,22 @@ export function AddToolForm({
 					websiteUrl: websiteUrl.trim() || undefined,
 					tiers: formattedTiers,
 				};
-				if (onStage) onStage(tool);
-				else onToolCreated(await createTool(tool), tool.name);
+				if (onStage) {
+					const problem = await convex.query(api.tools.checkDraft, tool);
+					if (problem) {
+						setError(problem);
+						return;
+					}
+					onStage(tool);
+				} else onToolCreated(await createTool(tool), tool.name);
 			}
 		} catch (err) {
-			let errorMessage = isEditMode
-				? "Failed to update tool"
-				: "Failed to create tool";
-			if (err instanceof ConvexError && typeof err.data === "string")
-				errorMessage = err.data;
-			else if (err instanceof Error) {
-				const match = err.message.match(/Uncaught Error: (.+?)(?:\s+at\s+|$)/);
-				errorMessage = match ? match[1] : err.message;
-			}
-			setError(errorMessage);
+			setError(
+				submissionError(
+					err,
+					isEditMode ? "Failed to update tool" : "Failed to create tool",
+				),
+			);
 		} finally {
 			setSaving(false);
 		}
@@ -266,7 +269,7 @@ export function AddToolForm({
 						: isEditMode
 							? "Update the tool details below"
 							: onStage
-								? "We’ll submit this tool for review when you save your stack."
+								? `We’ll submit this tool for review when you save your stack. ${TOOL_LIMIT_MESSAGE}`
 								: "Fill in the details below. Your tool will be submitted for review."}
 				</p>
 			</div>

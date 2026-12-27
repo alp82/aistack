@@ -1,6 +1,6 @@
 import { mutation, query } from './_generated/server'
 import { ConvexError, v } from 'convex/values'
-import { hasEligibleStack, insertPendingTool, ToolSubmission } from './lib/toolSubmission'
+import { submissionBlock, submissionProblem, insertPendingTool, ToolSubmission } from './lib/toolSubmission'
 import { assertValidIconUrl } from './lib/iconUrl'
 
 export const listAll = query({
@@ -140,10 +140,22 @@ export const listForEditor = query({
 
 export const canSubmit = query({
   args: {},
-  returns: v.boolean(),
+  returns: v.union(v.boolean(), v.null()),
   handler: async (ctx) => {
     const user = await ctx.auth.getUserIdentity()
-    return !!user && hasEligibleStack(ctx, user.tokenIdentifier.split('|')[1])
+    if (!user) return null
+    return !(await submissionBlock(ctx, user.tokenIdentifier.split('|')[1], 'standalone'))
+  },
+})
+
+export const checkDraft = query({
+  args: ToolSubmission.fields,
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const user = await ctx.auth.getUserIdentity()
+    if (!user) return 'Sign in to add a new tool.'
+    const block = await submissionBlock(ctx, user.tokenIdentifier.split('|')[1], 'draft')
+    return block ?? await submissionProblem(ctx, args)
   },
 })
 
@@ -153,9 +165,8 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const user = await ctx.auth.getUserIdentity()
     if (!user) throw new Error('Not authenticated')
-    if (!(await hasEligibleStack(ctx, user.tokenIdentifier.split('|')[1]))) {
-      throw new ConvexError('Create a stack before submitting a new tool.')
-    }
+    const block = await submissionBlock(ctx, user.tokenIdentifier.split('|')[1], 'standalone')
+    if (block) throw new ConvexError(block)
     return (await insertPendingTool(ctx, user.subject, args)).id
   },
 })

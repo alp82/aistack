@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ConvexError } from "convex/values";
 import { ExternalLink, Save, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BundleSubscriptionEntry } from "@/components/BundlePicker";
@@ -43,6 +42,12 @@ import {
 	buildManualStableKey,
 	MANUAL_RESOURCE_GROUP,
 } from "@/lib/resource-utils";
+import {
+	MAX_DRAFT_TOOLS,
+	submissionError,
+	TOOL_LIMIT_MESSAGE,
+	websiteKey,
+} from "@/lib/toolSubmission";
 import { uploadStagedAvatar } from "@/lib/uploadStagedAvatar";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -262,6 +267,13 @@ export function StackEditor({
 	);
 
 	const handleSave = async () => {
+		if (
+			state.toolSubscriptions.filter((entry) => entry.draftTool).length >
+			MAX_DRAFT_TOOLS
+		) {
+			setError(TOOL_LIMIT_MESSAGE);
+			return;
+		}
 		const validationError = selectSaveValidationError(state);
 
 		if (validationError) {
@@ -322,13 +334,7 @@ export function StackEditor({
 				localStorage.removeItem(getDraftKey(initialValue.slug));
 			}
 		} catch (cause) {
-			setError(
-				cause instanceof ConvexError && typeof cause.data === "string"
-					? cause.data
-					: cause instanceof Error
-						? cause.message
-						: "Failed to save stack",
-			);
+			setError(submissionError(cause, "Failed to save stack"));
 		} finally {
 			setSaving(false);
 		}
@@ -428,19 +434,26 @@ export function StackEditor({
 			stageTool={
 				mode === "create"
 					? (tool) => {
+							const entries = stateRef.current.toolSubscriptions;
 							if (
-								state.toolSubscriptions.some(
+								entries.filter((entry) => entry.draftTool).length >=
+								MAX_DRAFT_TOOLS
+							)
+								throw new Error(TOOL_LIMIT_MESSAGE);
+							const url = tool.websiteUrl && websiteKey(tool.websiteUrl);
+							if (
+								entries.some(
 									(entry) =>
 										entry.toolName.trim().toLowerCase() ===
-										tool.name.toLowerCase(),
+											tool.name.toLowerCase() ||
+										(url &&
+											entry.draftTool?.websiteUrl &&
+											websiteKey(entry.draftTool.websiteUrl) === url),
 								)
 							) {
 								throw new Error("This tool is already in your stack.");
 							}
-							setToolSubscriptions([
-								...state.toolSubscriptions,
-								draftSubscription(tool),
-							]);
+							setToolSubscriptions([...entries, draftSubscription(tool)]);
 						}
 					: undefined
 			}

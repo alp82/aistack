@@ -41,6 +41,19 @@ function NewToolPage() {
 				<div className="mt-12 border-2 border-stroke-strong bg-bg-panel p-8 shadow-[6px_6px_0_var(--stroke-strong)]">
 					{canSubmit === undefined ? (
 						<p>Checking your stacks...</p>
+					) : canSubmit === null ? (
+						<div className="space-y-4">
+							<h2 className="text-2xl font-bold text-fg-primary">
+								Sign in to submit a tool
+							</h2>
+							<Link
+								to="/signin"
+								search={{ redirect: "/tools/new" }}
+								className="inline-flex bg-accent-lime px-5 py-3 font-mono text-sm font-bold uppercase text-accent-lime-contrast hover:bg-accent-lime-strong"
+							>
+								Sign in
+							</Link>
+						</div>
 					) : canSubmit ? (
 						<AddToolForm
 							onCancel={() => navigate({ to: "/tools" })}

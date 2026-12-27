@@ -1563,7 +1563,9 @@ test('only unmarked stacks with published usage earn followed links for themselv
   await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))
   expect((await detail(marked.slug))?.followUserLinks).toBe(false)
   expect((await profile())?.followUserLinks).toBe(false)
+  expect(await asCreator.query(api.tools.canSubmit)).toBe(false)
   await publish(synced._id)
+  expect(await asCreator.query(api.tools.canSubmit)).toBe(true)
   const page = await detail(synced.slug)
   const mixed = await profile()
   expect(page?.followUserLinks).toBe(true)
@@ -1594,7 +1596,7 @@ test('standalone tool submission requires an eligible stack owned by the caller'
   const stranger = t.withIdentity({ tokenIdentifier: 'convex|stranger' })
   const checkDenied = async (caller: typeof asCreator) => {
     expect(await caller.query(api.tools.canSubmit)).toBe(false)
-    await expect(caller.mutation(api.tools.create, submission)).rejects.toThrow('Create a stack')
+    await expect(caller.mutation(api.tools.create, submission)).rejects.toThrow(/Create a stack|approved tool/)
   }
   await checkDenied(asCreator)
   const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
@@ -1607,8 +1609,6 @@ test('standalone tool submission requires an eligible stack owned by the caller'
 test.each([true, false, undefined])('a saved stack with published=%s allows submissions', async (published) => {
   const t = convexTest(schema, modules)
   const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
-  const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
-  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
   const second = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
   if (published !== undefined) await t.run(ctx => ctx.db.patch(second._id, { published }))
   expect(await asCreator.query(api.tools.canSubmit)).toBe(true)
@@ -1651,4 +1651,103 @@ test('a project error after stack insertion rolls back the stack and its pending
   })).rejects.toThrow('Invalid URL')
   expect(await t.run(ctx => ctx.db.query('stacks').collect())).toEqual([])
   expect(await t.run(ctx => ctx.db.query('tools').collect())).toEqual([])
+})
+
+async function toolOwner() {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  return { t, owner: asCreator, create: (toolSubscriptions: typeof staged[] = []) =>
+    asCreator.mutation(api.stacks.create, { ...minimalCreateArgs, toolSubscriptions }) }
+}
+
+test('one stack can submit five new tools but never six', async () => {
+  const { t, create } = await toolOwner()
+  const tools = Array.from({ length: 6 }, (_, i) => ({
+    ...staged, draftTool: { ...submission, name: 'Tool ' + i },
+  }))
+  await expect(create(tools)).rejects.toThrow('5 new tools')
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toHaveLength(0)
+  await create(tools.slice(1))
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toHaveLength(5)
+})
+
+test('marked owners cannot submit through a new stack or unlock submission with an empty stack', async () => {
+  const { t, owner, create } = await toolOwner()
+  const first = await create()
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
+  await expect(create([staged])).rejects.toThrow('approved tool')
+  await create()
+  expect(await owner.query(api.tools.canSubmit)).toBe(false)
+  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('approved tool')
+})
+
+test('an unmarked stack with an approved tool restores submission after a mark', async () => {
+  const { t, owner, create } = await toolOwner()
+  const first = await create()
+  await create([staged])
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
+  expect(await owner.query(api.tools.canSubmit)).toBe(false)
+  await t.run(async ctx => {
+    const tool = await ctx.db.query('tools').unique()
+    if (tool) await ctx.db.patch(tool._id, { reviewStatus: 'approved' })
+  })
+  expect(await owner.query(api.tools.canSubmit)).toBe(true)
+  await owner.mutation(api.tools.create, { ...submission, name: 'Another' })
+})
+
+test.each([
+  { name: '  ' }, { name: 'a'.repeat(81) }, { websiteUrl: 'javascript:alert(1)' },
+  { websiteUrl: 'ftp://example.org' }, { websiteUrl: 'https://bad host' }, { websiteUrl: '' },
+])('both paths reject invalid input %j', async invalid => {
+  const { owner, create } = await toolOwner()
+  const input = { ...submission, ...invalid }
+  await expect(create([{ ...staged, draftTool: input }])).rejects.toThrow(/name|URL/)
+  await create()
+  await expect(owner.mutation(api.tools.create, input)).rejects.toThrow(/name|URL/)
+})
+
+test.each(['approved', 'pending', 'rejected'] as const)('draft and insert check %s matches by name and URL', async reviewStatus => {
+  const { t, owner, create } = await toolOwner()
+  await create()
+  const id = await owner.mutation(api.tools.create, { ...submission, websiteUrl: 'https://pad.example/' })
+  await t.run(ctx => ctx.db.patch(id, { reviewStatus }))
+  for (const input of [{ ...submission, name: ' draft PAD ' }, { ...submission, name: 'Other', websiteUrl: 'https://PAD.example' }]) {
+    const message = reviewStatus === 'rejected' ? 'This tool is not accepted.' : 'This tool already exists. Select it from the catalog.'
+    expect(await owner.query(api.tools.checkDraft, input)).toBe(message)
+    await expect(owner.mutation(api.tools.create, input)).rejects.toThrow(message)
+  }
+})
+
+test('admins can submit without a stack', async () => {
+  const t = convexTest(schema, modules)
+  const admin = t.withIdentity({ email: ADMIN_EMAILS[0] })
+  expect(await admin.query(api.tools.canSubmit)).toBe(true)
+  await admin.mutation(api.tools.create, submission)
+})
+
+test('signed out is distinct from a signed-in visitor without stacks', async () => {
+  expect(await convexTest(schema, modules).query(api.tools.canSubmit)).toBeNull()
+})
+
+test('a valid 80-character name is trimmed and aliases are not accepted', async () => {
+  const { t, owner, create } = await toolOwner()
+  await create()
+  await expect(owner.mutation(api.tools.create, {
+    ...submission, aliases: ['Other'],
+  } as never)).rejects.toThrow(/aliases/)
+  const name = 'x'.repeat(80)
+  const id = await owner.mutation(api.tools.create, {
+    ...submission, name: '  ' + name + ' ', websiteUrl: 'http://example.org',
+  })
+  expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ name, websiteUrl: 'http://example.org' })
+})
+
+test('creating a bare stack after a mark leaves draft and standalone submissions blocked', async () => {
+  const { t, owner, create } = await toolOwner()
+  const marked = await create()
+  await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))
+  await create()
+  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('approved tool')
+  await expect(create([staged])).rejects.toThrow('approved tool')
+  expect(await owner.query(api.tools.checkDraft, submission)).toContain('approved tool')
 })
