@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { categoryConfig } from "@/config/categoryConfig";
 import { monochromeLogoClass } from "@/lib/iconTheme";
 import { formatPriceDisplay } from "@/lib/pricing";
+import { userLinkRel } from "@/lib/userLink";
 import { useScrollHighlight } from "@/lib/useScrollHighlight";
 import { cn } from "@/lib/utils";
 
@@ -187,7 +188,7 @@ export function VisitLink({
 		<a
 			href={href}
 			target="_blank"
-			rel="noopener noreferrer"
+			rel={userLinkRel(href)}
 			className={cn(
 				"inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-fg-muted transition-colors hover:text-accent-lime",
 				className,

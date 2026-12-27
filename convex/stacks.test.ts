@@ -1468,3 +1468,59 @@ test('TC-PD-03: update() rejects the retired identity args (Phase C narrow)', as
     } as never),
   ).rejects.toThrow(/unexpected field/i)
 })
+
+test('sitemap and profile indexing track marks without hiding stack pages or cards', async () => {
+  const t = convexTest(schema, modules)
+  const handle = 'owner'
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: handle })
+  async function check(slugs: string[], count: number) {
+    expect(await t.query(api.stacks.listSitemapEntries)).toEqual({
+      stackSlugs: slugs,
+      creatorHandles: slugs.length ? [handle] : [],
+    })
+    const profile = await t.query(api.creators.getByHandle, { handle })
+    expect(profile?.hasIndexableStack).toBe(slugs.length > 0)
+    expect(profile?.stacks).toHaveLength(count)
+  }
+  await check([], 0)
+  const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
+  await check([first.slug], 1)
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
+  await check([], 1)
+  expect((await t.query(api.stacks.getBySlug, { slug: first.slug }))?.isLowQuality).toBe(true)
+  const second = await asCreator.mutation(api.stacks.create, { ...minimalCreateArgs, name: 'Another' })
+  await check([second.slug], 2)
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: false }))
+  await check([first.slug, second.slug], 2)
+  expect((await t.query(api.stacks.getBySlug, { slug: first.slug }))?.isLowQuality).toBe(false)
+})
+
+test.each(['pending', 'rejected', 'approved'] as const)('public stack destinations for %s tools and bundles', async (reviewStatus) => {
+  const t = convexTest(schema, modules)
+  const { shortId } = await seedPublishedStackWithSubs(t, { userId: 'owner', slug: 'owner' })
+  const slug = `owner-stack-${shortId}`
+  const websiteUrl = 'https://vendor.example/'
+  await t.run(async ctx => {
+    for (const table of ['tools', 'bundles'] as const) {
+      const row = await ctx.db.query(table).unique()
+      await ctx.db.patch(row!._id, { websiteUrl, reviewStatus })
+    }
+  })
+  const expected = reviewStatus === 'approved' ? websiteUrl : undefined
+  const detail = await t.query(api.stacks.getBySlug, { slug })
+  const directory = await t.query(api.stacks.listPublic)
+  for (const page of [detail, directory[0]]) {
+    expect(page?.tools[0].name).toBe('Tool for owner')
+    expect(page?.tools[0].websiteUrl).toBe(expected)
+    if (!expected) expect(JSON.stringify(page)).not.toContain(websiteUrl)
+  }
+  expect(detail?.bundles?.[0].websiteUrl).toBe(expected)
+  const summary = await t.query(api.stacks.getPublicSummary, { slug })
+  expect(summary?.tools).toEqual(['Tool for owner'])
+  expect(JSON.stringify(summary)).not.toContain(websiteUrl)
+  if (reviewStatus === 'pending') {
+    const owner = t.withIdentity({ tokenIdentifier: 'convex|owner' })
+    expect((await owner.query(api.stacks.getForEdit, { slug }))?.toolSubscriptions[0].toolName).toBe('Tool for owner')
+    expect(await owner.query(api.tools.listForEditor)).toMatchObject([{ websiteUrl, reviewStatus }])
+  }
+})

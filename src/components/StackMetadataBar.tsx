@@ -6,6 +6,7 @@ import {
 	ScrollText,
 	Sparkles,
 } from "lucide-react";
+import { userLinkRel } from "@/lib/userLink";
 
 interface PromptItem {
 	name: string;
@@ -70,7 +71,7 @@ export function StackMetadataBar({
 					<a
 						href={stackUrl}
 						target="_blank"
-						rel="noopener noreferrer"
+						rel={userLinkRel(stackUrl)}
 						className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-accent-lime hover:text-accent-lime-strong transition-colors"
 					>
 						<GitBranch className="size-4" />
@@ -117,7 +118,7 @@ export function StackMetadataBar({
 								key={resource.url}
 								href={resource.url}
 								target="_blank"
-								rel="noopener noreferrer"
+								rel={userLinkRel(resource.url)}
 								className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-accent-lime hover:text-accent-lime-strong transition-colors"
 							>
 								<BookOpen className="size-3.5" />

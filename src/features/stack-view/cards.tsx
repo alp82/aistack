@@ -1,3 +1,4 @@
+import { userLinkRel } from "@/lib/userLink";
 import { useScrollHighlight } from "@/lib/useScrollHighlight";
 import { cn } from "@/lib/utils";
 import {
@@ -139,7 +140,7 @@ export function ToolRow({
 						<a
 							href={tool.websiteUrl}
 							target="_blank"
-							rel="noopener noreferrer"
+							rel={userLinkRel(tool.websiteUrl)}
 							className="truncate text-sm font-semibold text-fg-primary transition-colors hover:text-accent-lime"
 						>
 							{tool.name}
@@ -225,7 +226,7 @@ export function BundleCard({
 									<a
 										href={bundle.websiteUrl}
 										target="_blank"
-										rel="noopener noreferrer"
+										rel={userLinkRel(bundle.websiteUrl)}
 										className="transition-colors hover:text-accent-lime"
 									>
 										{bundle.name}

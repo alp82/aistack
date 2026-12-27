@@ -166,6 +166,7 @@ describe("ProjectsSection – always renders / empty state", () => {
 			{
 				_id: "project_1" as never,
 				name: "Published Project",
+				url: "https://project.example",
 				slug: "published-project-ID",
 				shortId: "ID",
 				createdAt: Date.now(),
@@ -175,6 +176,10 @@ describe("ProjectsSection – always renders / empty state", () => {
 
 		render(<ProjectsSection index={1} stackId={STACK_ID} isOwner={false} />);
 
+		expect(screen.getByRole("link")).toHaveAttribute(
+			"rel",
+			"noopener noreferrer ugc nofollow",
+		);
 		expect(screen.getByText("Published Project")).toBeInTheDocument();
 		expect(
 			screen.queryByText(/no projects have been added/i),

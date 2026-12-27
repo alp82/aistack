@@ -180,6 +180,7 @@ export const Route = createFileRoute("/stacks/$slug")({
 				description,
 				url: `/stacks/${stack.slug}`,
 				image: ogImageUrl,
+				noindex: stack.isLowQuality,
 				imageWidth: "1200",
 				imageHeight: "630",
 				keywords: `${stack.name}, AI stack, ${stack.tools.map((t: ViewTool) => t.name).join(", ")}`,

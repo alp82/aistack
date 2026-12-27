@@ -11,6 +11,7 @@ import {
 	getResourceTypeIcon,
 	getResourceTypeLabel,
 } from "@/lib/resource-utils";
+import { userLinkRel } from "@/lib/userLink";
 import { cn } from "@/lib/utils";
 
 export interface ResourceTreeSelection {
@@ -522,7 +523,7 @@ function FileRow({
 							: upstream.repoUrl
 					}
 					target="_blank"
-					rel="noopener noreferrer"
+					rel={userLinkRel(upstream.repoUrl)}
 					className="flex flex-1 items-center gap-2 px-3 py-1.5 pl-10 text-left text-fg-secondary transition-colors hover:bg-bg-panel-muted hover:text-fg-primary"
 				>
 					<span className="truncate font-mono text-xs">
@@ -538,7 +539,7 @@ function FileRow({
 				<a
 					href={packageHref(pkg)}
 					target="_blank"
-					rel="noopener noreferrer"
+					rel={userLinkRel(packageHref(pkg))}
 					className="flex flex-1 items-center gap-2 px-3 py-1.5 pl-10 text-left text-fg-secondary transition-colors hover:bg-bg-panel-muted hover:text-fg-primary"
 				>
 					<span className="truncate font-mono text-xs">

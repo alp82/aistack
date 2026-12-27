@@ -81,6 +81,7 @@ describe("ResourceTree", () => {
 			"https://github.com/acme/repo/tree/HEAD/src/agents",
 		);
 		expect(link).toHaveAttribute("target", "_blank");
+		expect(link).toHaveAttribute("rel", "noopener noreferrer ugc nofollow");
 		// Both real groups are present (linked row did not collapse the bucket).
 		expect(screen.getByText(/Claude Code/i)).toBeInTheDocument();
 		expect(screen.getByText(/Cursor/i)).toBeInTheDocument();

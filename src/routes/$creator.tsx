@@ -45,6 +45,7 @@ export const Route = createFileRoute("/$creator")({
 					profile.bio ??
 					`${profile.name}'s AI stacks - the tools, costs, and workflows they run.`,
 				url: `/@${profile.handle}`,
+				noindex: !loaderData?.data?.hasIndexableStack,
 			}),
 		};
 	},

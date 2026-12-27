@@ -112,7 +112,12 @@ describe("ProfilePage - full profile (visitor)", () => {
 		expect(screen.getByText("Alper Ortac")).toBeInTheDocument();
 		expect(screen.getByText(/@alper-ortac/)).toBeInTheDocument();
 		expect(screen.getByText("Building AI Stack.")).toBeInTheDocument();
-		expect(screen.getByText(/alperortac/)).toBeInTheDocument();
+		for (const name of [/alperortac/, /example\.com/i]) {
+			expect(screen.getByRole("link", { name })).toHaveAttribute(
+				"rel",
+				"noopener noreferrer ugc nofollow",
+			);
+		}
 		expect(screen.getByRole("link", { name: /example\.com/i })).toHaveAttribute(
 			"href",
 			"https://example.com",

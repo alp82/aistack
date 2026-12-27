@@ -100,6 +100,22 @@ const defaultProps = {
 // ===========================================================================
 
 describe("ToolsSection", () => {
+	it("links only tools with a public destination", () => {
+		render(
+			<ToolsSection
+				{...defaultProps}
+				tools={[
+					makeTool({ websiteUrl: "https://vendor.example" }),
+					makeTool({ _id: "2", name: "Pending" }),
+				]}
+			/>,
+		);
+		expect(screen.getByRole("link", { name: "Cursor" })).toHaveAttribute(
+			"rel",
+			"noopener noreferrer ugc nofollow",
+		);
+		expect(screen.getByText("Pending").closest("a")).toBeNull();
+	});
 	// AC 1
 	it("renders nothing when tools=[]", () => {
 		render(<ToolsSection {...defaultProps} tools={[]} />);

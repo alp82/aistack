@@ -6,6 +6,7 @@ import { AvatarEditor } from "@/components/AvatarEditor";
 import { SYNC_LABEL_STATS, SYNC_LABEL_SYNC } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
 import type { PendingAvatar } from "@/features/stack-editor/types";
+import { userLinkRel } from "@/lib/userLink";
 import { cn } from "@/lib/utils";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -124,7 +125,7 @@ function ProfileIdentity({ profile, isOwner }: ProfileIdentityProps) {
 							<a
 								href={`https://x.com/${profile.xHandle}`}
 								target="_blank"
-								rel="noopener noreferrer"
+								rel={userLinkRel(`https://x.com/${profile.xHandle}`)}
 								className="transition-colors hover:text-accent-lime"
 							>
 								@{profile.xHandle}
@@ -144,7 +145,7 @@ function ProfileIdentity({ profile, isOwner }: ProfileIdentityProps) {
 							<a
 								href={page.url}
 								target="_blank"
-								rel="noopener noreferrer"
+								rel={userLinkRel(page.url)}
 								className="transition-colors hover:text-accent-lime"
 							>
 								{page.name}

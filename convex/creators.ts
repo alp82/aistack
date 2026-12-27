@@ -246,6 +246,7 @@ export const getByHandle = query({
         avatarUrl: v.optional(v.string()),
         joinedAt: v.number(),
       }),
+      hasIndexableStack: v.boolean(),
       stacks: v.array(StackCardValidator),
     }),
     v.null(),
@@ -276,6 +277,7 @@ export const getByHandle = query({
         avatarUrl: await resolveCreatorAvatarUrl(ctx, creator),
         joinedAt: creator.createdAt,
       },
+      hasIndexableStack: allStacks.some((stack) => !stack.isLowQuality),
       stacks,
     }
   },

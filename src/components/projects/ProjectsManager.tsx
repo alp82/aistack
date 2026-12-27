@@ -26,6 +26,7 @@ import { TagBadge } from "@/components/TagBadge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Section, SectionHeader } from "@/features/stack-view/ui";
+import { userLinkRel } from "@/lib/userLink";
 import { cn, safeExternalUrl } from "@/lib/utils";
 
 /**
@@ -408,7 +409,7 @@ function ProjectCard({
 					<a
 						href={href}
 						target="_blank"
-						rel="noopener noreferrer"
+						rel={userLinkRel(href)}
 						className="flex min-w-0 flex-1 items-center gap-2 text-fg-primary transition-colors hover:text-accent-lime"
 					>
 						{title}
@@ -592,7 +593,7 @@ function ProjectRow({
 						<a
 							href={href}
 							target="_blank"
-							rel="noopener noreferrer"
+							rel={userLinkRel(href)}
 							className="inline-flex shrink-0 items-center gap-1.5 self-stretch border-l border-stroke-subtle px-4 font-mono text-sm font-semibold uppercase tracking-wider text-fg-secondary transition-colors hover:bg-accent-lime hover:text-bg-canvas"
 						>
 							<Globe className="size-4 shrink-0" />

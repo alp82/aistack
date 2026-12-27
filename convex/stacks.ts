@@ -203,11 +203,13 @@ export const listSitemapEntries = query({
       ctx.db.query('stacks').collect(),
     ])
     const creatorIds = new Set(creators.map((creator) => creator._id))
+    const indexable = stacks.filter((stack) => !stack.isLowQuality && creatorIds.has(stack.creatorId))
+    const indexedCreators = new Set(indexable.map((stack) => stack.creatorId))
     return {
-      stackSlugs: stacks
-        .filter((stack) => creatorIds.has(stack.creatorId))
-        .map((stack) => `${stack.slug}-${stack.shortId}`),
-      creatorHandles: creators.map((creator) => creator.slug),
+      stackSlugs: indexable.map((stack) => `${stack.slug}-${stack.shortId}`),
+      creatorHandles: creators
+        .filter((creator) => indexedCreators.has(creator._id))
+        .map((creator) => creator.slug),
     }
   },
 })
@@ -263,7 +265,7 @@ export const listPublic = query({
               slug: tool.slug,
               categories: tool.categories,
               iconUrl: resolvedToolUrl ?? tool.iconUrl,
-              websiteUrl: tool.websiteUrl,
+              websiteUrl: tool.reviewStatus === 'approved' ? tool.websiteUrl : undefined,
               price: sub.price,
               originalTierPrice: tier?.pricing.fixed,
               kind: sub.kind,
@@ -1007,7 +1009,7 @@ export const getBySlug = query({
           slug: tool.slug,
           categories: tool.categories,
           iconUrl: resolvedToolUrl ?? tool.iconUrl,
-          websiteUrl: tool.websiteUrl,
+          websiteUrl: tool.reviewStatus === 'approved' ? tool.websiteUrl : undefined,
           price: sub.price,
           originalTierPrice: toolTier?.pricing.fixed,
           kind: sub.kind,
@@ -1038,7 +1040,7 @@ export const getBySlug = query({
           name: bundle.name,
           slug: bundle.slug,
           iconUrl: resolvedBundleUrl ?? bundle.iconUrl,
-          websiteUrl: bundle.websiteUrl,
+          websiteUrl: bundle.reviewStatus === 'approved' ? bundle.websiteUrl : undefined,
           tierId: bs.tierId,
           tierName: tier.name,
           price: tier.pricing,

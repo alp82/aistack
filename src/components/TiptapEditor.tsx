@@ -15,7 +15,6 @@ import Heading from "@tiptap/extension-heading";
 import HorizontalRule from "@tiptap/extension-horizontal-rule";
 import Image from "@tiptap/extension-image";
 import Italic from "@tiptap/extension-italic";
-import Link from "@tiptap/extension-link";
 import ListItem from "@tiptap/extension-list-item";
 import OrderedList from "@tiptap/extension-ordered-list";
 import Paragraph from "@tiptap/extension-paragraph";
@@ -90,6 +89,7 @@ import { Button } from "@/components/ui/button";
 import { useOptionalEditorContext } from "@/features/stack-editor/context/EditorContext";
 import type { Resource } from "@/features/stack-editor/types";
 import { cn } from "@/lib/utils";
+import { UserLink } from "./UserLink";
 
 const lowlight = createLowlight(common);
 
@@ -341,7 +341,7 @@ export function TiptapEditor({
 				Heading.configure({
 					levels: [1, 2, 3],
 				}),
-				Link.configure({
+				UserLink.configure({
 					openOnClick: false,
 					HTMLAttributes: {
 						class:
