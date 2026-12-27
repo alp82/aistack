@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 
 interface AddMissingItemButtonProps {
 	label: string;
+	hint?: string;
 	guestLabel?: string;
 	guestSession?: boolean;
 	onSignInRequired?: () => void;
@@ -10,6 +11,7 @@ interface AddMissingItemButtonProps {
 
 export function AddMissingItemButton({
 	label,
+	hint = "Submit a new entry to the database",
 	guestLabel,
 	guestSession = false,
 	onSignInRequired,
@@ -38,7 +40,7 @@ export function AddMissingItemButton({
 				</span>
 				{!isGuest && (
 					<span className="block font-mono text-[9px] text-fg-muted/60">
-						Submit a new entry to the database
+						{hint}
 					</span>
 				)}
 			</span>

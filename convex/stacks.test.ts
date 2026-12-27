@@ -1577,3 +1577,78 @@ test('only unmarked stacks with published usage earn followed links for themselv
   expect((await detail(marked.slug))?.followUserLinks).toBe(true)
   expect((await profile())?.followUserLinks).toBe(true)
 })
+
+const submission = { name: 'Draft Pad', categories: ['writing'], tiers: [] }
+const staged = {
+  toolSlug: 'draft:local',
+  draftTool: submission,
+  kind: 'main' as const,
+  primaryUsageLabel: 'Default',
+  price: { pricingType: 'fixed' as const },
+  priceKind: 'regular' as const,
+}
+
+test('standalone tool submission requires an eligible stack owned by the caller', async () => {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  const stranger = t.withIdentity({ tokenIdentifier: 'convex|stranger' })
+  const checkDenied = async (caller: typeof asCreator) => {
+    expect(await caller.query(api.tools.canSubmit)).toBe(false)
+    await expect(caller.mutation(api.tools.create, submission)).rejects.toThrow('Create a stack')
+  }
+  await checkDenied(asCreator)
+  const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
+  await checkDenied(stranger)
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
+  await checkDenied(asCreator)
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toEqual([])
+})
+
+test.each([true, false, undefined])('a saved stack with published=%s allows submissions', async (published) => {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
+  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
+  const second = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
+  if (published !== undefined) await t.run(ctx => ctx.db.patch(second._id, { published }))
+  expect(await asCreator.query(api.tools.canSubmit)).toBe(true)
+  const id = await asCreator.mutation(api.tools.create, submission)
+  expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ reviewStatus: 'pending' })
+})
+
+test('first stack saves a pending tool and replaces the local key with its actual slug', async () => {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  const second = { ...staged, toolSlug: 'draft:second', draftTool: { ...submission, name: 'Draft-Pad' } }
+  const { _id } = await asCreator.mutation(api.stacks.create, {
+    ...minimalCreateArgs, toolSubscriptions: [staged, second],
+  })
+  const stack = await t.run(ctx => ctx.db.get(_id))
+  const tools = await t.run(ctx => ctx.db.query('tools').collect())
+  expect(tools.map(tool => tool.slug)).toEqual(['draft-pad', 'draft-pad-2'])
+  expect(tools.every(tool => tool.reviewStatus === 'pending')).toBe(true)
+  expect(stack?.toolSubscriptions.map(tool => tool.toolSlug)).toEqual(tools.map(tool => tool.slug))
+})
+
+test('a later duplicate rolls back the first tool and the stack, then a corrected retry succeeds', async () => {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  await expect(asCreator.mutation(api.stacks.create, {
+    ...minimalCreateArgs, toolSubscriptions: [staged, staged],
+  })).rejects.toThrow('already exists')
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toEqual([])
+  expect(await t.run(ctx => ctx.db.query('stacks').collect())).toEqual([])
+  await asCreator.mutation(api.stacks.create, { ...minimalCreateArgs, toolSubscriptions: [staged] })
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toHaveLength(1)
+})
+
+test('a project error after stack insertion rolls back the stack and its pending tool', async () => {
+  const t = convexTest(schema, modules)
+  const { asCreator } = await seedAuthenticatedCreator(t, { userId: 'owner', slug: 'owner' })
+  await expect(asCreator.mutation(api.stacks.create, {
+    ...minimalCreateArgs, toolSubscriptions: [staged],
+    projects: [{ name: 'Project', url: 'bad host' }],
+  })).rejects.toThrow('Invalid URL')
+  expect(await t.run(ctx => ctx.db.query('stacks').collect())).toEqual([])
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toEqual([])
+})

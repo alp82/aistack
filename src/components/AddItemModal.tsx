@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Wrench, Brain, Package } from "lucide-react";
-import { AddToolForm } from "./AddToolModal";
-import { AddModelForm } from "./AddModelModal";
+import { Brain, Package, Wrench } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useOptionalEditorContext } from "@/features/stack-editor/context/EditorContext";
 import { AddBundleForm } from "./AddBundleModal";
+import { AddModelForm } from "./AddModelModal";
+import { AddToolForm } from "./AddToolModal";
 import { Dialog } from "./ui/Dialog";
 
 export type AddItemTab = "tool" | "model" | "bundle";
@@ -30,6 +31,8 @@ export function AddItemModal({
 	onModelCreated,
 	onBundleCreated,
 }: AddItemModalProps) {
+	const anotherId = useId();
+	const stageTool = useOptionalEditorContext()?.stageTool;
 	const [activeTab, setActiveTab] = useState<AddItemTab>(defaultTab);
 	const [formKey, setFormKey] = useState(0);
 	const [addAnother, setAddAnother] = useState(false);
@@ -96,6 +99,16 @@ export function AddItemModal({
 					<AddToolForm
 						key={formKey}
 						onCancel={onClose}
+						onStage={
+							stageTool &&
+							((tool) => {
+								stageTool(tool);
+								if (addAnotherRef.current) {
+									setLastCreatedMessage(`${tool.name} added to your draft.`);
+									setFormKey((k) => k + 1);
+								} else onClose();
+							})
+						}
 						onToolCreated={(toolId: string, name?: string) => {
 							handleCreated("tool", toolId, name);
 						}}
@@ -123,16 +136,18 @@ export function AddItemModal({
 				<div className="mt-4 flex items-center justify-end gap-2">
 					<input
 						type="checkbox"
-						id="add-another"
+						id={anotherId}
 						checked={addAnother}
 						onChange={(e) => setAddAnother(e.target.checked)}
 						className="size-3.5 accent-accent-lime"
 					/>
 					<label
-						htmlFor="add-another"
+						htmlFor={anotherId}
 						className="cursor-pointer font-mono text-xs text-fg-muted select-none"
 					>
-						Add another after saving
+						{stageTool && activeTab === "tool"
+							? "Add another tool"
+							: "Add another after saving"}
 					</label>
 				</div>
 			</div>

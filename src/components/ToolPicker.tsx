@@ -2,12 +2,19 @@ import { useQuery } from "convex/react";
 import { Gift, Package, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryConfig, type ToolCategory } from "@/config/categoryConfig";
+import { useEditorContext } from "@/features/stack-editor/context/EditorContext";
 import { sortToolsByPrice } from "@/lib/pricing";
+import { type DraftTool, toolTiers } from "@/lib/toolTiers";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { useEditorContext } from "@/features/stack-editor/context/EditorContext";
-import { AddMissingItemButton } from "./AddMissingItemButton";
 import { AddItemModal } from "./AddItemModal";
+import { AddMissingItemButton } from "./AddMissingItemButton";
+import {
+	PickerBrowser,
+	PickerEntryCard,
+	PickerToggleButton,
+	TierSelector,
+} from "./picker";
 import { Input } from "./ui/input";
 import {
 	Select,
@@ -16,14 +23,9 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "./ui/select";
-import {
-	PickerEntryCard,
-	PickerToggleButton,
-	PickerBrowser,
-	TierSelector,
-} from "./picker";
 
 export interface ToolSubscriptionEntry {
+	draftTool?: DraftTool;
 	toolSlug: string;
 	toolName: string;
 	toolShortId?: string;
@@ -55,6 +57,50 @@ export interface ToolSubscriptionEntry {
 	description?: string;
 }
 
+function subscriptionForTool(tool: {
+	slug: string;
+	name: string;
+	shortId?: string;
+	categories: string[];
+	iconUrl?: string;
+	tiers: Array<{
+		tierId: string;
+		name: string;
+		isDefault?: boolean;
+		pricing: ToolSubscriptionEntry["price"];
+	}>;
+}): ToolSubscriptionEntry {
+	const defaultTier = tool.tiers.find((t) => t.isDefault) ?? tool.tiers[0];
+	return {
+		toolSlug: tool.slug,
+		toolName: tool.name,
+		toolShortId: tool.shortId,
+		toolCategories: tool.categories,
+		toolIconUrl: tool.iconUrl,
+		tierId: defaultTier?.tierId,
+		kind: "main",
+		primaryUsageLabel: defaultTier?.name ?? "Default",
+		price: {
+			pricingType: defaultTier?.pricing.pricingType ?? "fixed",
+			fixed: defaultTier?.pricing.fixed,
+			usage: defaultTier?.pricing.usage,
+		},
+		originalTierPrice: defaultTier?.pricing.fixed,
+		priceKind: "regular",
+	};
+}
+
+export function draftSubscription(draftTool: DraftTool): ToolSubscriptionEntry {
+	return {
+		...subscriptionForTool({
+			...draftTool,
+			slug: `draft:${crypto.randomUUID()}`,
+			tiers: toolTiers(draftTool.tiers, Date.now()),
+		}),
+		draftTool,
+	};
+}
+
 interface ToolPickerProps {
 	value: ToolSubscriptionEntry[];
 	onChange: (tools: ToolSubscriptionEntry[]) => void;
@@ -80,7 +126,7 @@ export function ToolPicker({
 	);
 	const [showToolBrowser, setShowToolBrowser] = useState(value.length === 0);
 	const [customToolName, setCustomToolName] = useState("");
-	const { hoveredToolName } = useEditorContext();
+	const { hoveredToolName, stageTool } = useEditorContext();
 
 	const selectedToolSlugs = new Set(value.map((t) => t.toolSlug));
 
@@ -109,8 +155,7 @@ export function ToolPicker({
 				(t) =>
 					t.name.toLowerCase().includes(q) ||
 					t.categories.some((c) => c.toLowerCase().includes(q)) ||
-					(t.aliases &&
-						t.aliases.some((a: string) => a.toLowerCase().includes(q))),
+					t.aliases?.some((a: string) => a.toLowerCase().includes(q)),
 			);
 		}
 
@@ -121,24 +166,7 @@ export function ToolPicker({
 		const tool = allTools.find((t) => t._id === toolId);
 		if (!tool) return;
 
-		const defaultTier = tool.tiers.find((t) => t.isDefault) ?? tool.tiers[0];
-		const entry: ToolSubscriptionEntry = {
-			toolSlug: tool.slug,
-			toolName: tool.name,
-			toolShortId: tool.shortId,
-			toolCategories: tool.categories,
-			toolIconUrl: tool.iconUrl,
-			tierId: defaultTier?.tierId,
-			kind: "main",
-			primaryUsageLabel: defaultTier?.name ?? "Default",
-			price: {
-				pricingType: defaultTier?.pricing.pricingType ?? "fixed",
-				fixed: defaultTier?.pricing.fixed,
-				usage: defaultTier?.pricing.usage,
-			},
-			originalTierPrice: defaultTier?.pricing.fixed,
-			priceKind: "regular",
-		};
+		const entry = subscriptionForTool(tool);
 		onChange([...value, entry]);
 		setSearch("");
 	};
@@ -273,6 +301,11 @@ export function ToolPicker({
 					footer={
 						<AddMissingItemButton
 							label="Can't find your tool? Add it"
+							hint={
+								stageTool
+									? "Add it to your draft for review when you save"
+									: undefined
+							}
 							guestLabel="Sign in to add new tools"
 							guestSession={guestSession}
 							onSignInRequired={onSignInRequired}
@@ -364,7 +397,9 @@ function ToolEntry({
 	const [expanded, setExpanded] = useState(false);
 	const cardRef = useRef<HTMLDivElement>(null);
 	const tool = allTools.find((t) => t.slug === entry.toolSlug);
-	const tiers = tool?.tiers ?? [];
+	const tiers: ToolEntryProps["allTools"][number]["tiers"] = entry.draftTool
+		? toolTiers(entry.draftTool.tiers, 0)
+		: (tool?.tiers ?? []);
 
 	// Scroll into view when highlighted
 	useEffect(() => {
@@ -422,6 +457,7 @@ function ToolEntry({
 		tiers,
 		bundleSubscriptions,
 		onUpdate,
+		entry.price,
 	]);
 
 	const handleToggleSponsored = useCallback(() => {
@@ -449,7 +485,14 @@ function ToolEntry({
 				},
 			});
 		}
-	}, [isSponsored, entry.tierId, entry.price, tiers, onUpdate]);
+	}, [
+		isSponsored,
+		entry.tierId,
+		entry.price,
+		tiers,
+		onUpdate,
+		entry.originalTierPrice,
+	]);
 
 	const handleTierChange = (tierId: string) => {
 		const tier = tiers.find((t) => t.tierId === tierId);
@@ -485,7 +528,7 @@ function ToolEntry({
 	return (
 		<PickerEntryCard
 			name={entry.toolName}
-			subtitle={priceDisplay}
+			subtitle={entry.draftTool ? "Submits when you save" : priceDisplay}
 			icon={icon}
 			onInsertClick={onClick}
 			onRemove={onRemove}

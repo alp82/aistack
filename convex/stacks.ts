@@ -1,6 +1,7 @@
 import { followUserLinks } from './lib/userLinks'
 import { isDiscoverable, isPublicStack, listsApprovedTool, previewRole, releaseHold } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
+import { insertPendingTool, ToolSubmission } from './lib/toolSubmission'
 import { v } from 'convex/values'
 import { findModelBySlugOrAlias } from './lib/modelLookup'
 import type { MutationCtx, QueryCtx } from './_generated/server'
@@ -411,7 +412,7 @@ export const create = mutation({
     description: v.optional(v.string()),
     resources: v.optional(v.array(ResourceInput)),
     teamSize: v.optional(v.number()),
-    toolSubscriptions: v.array(ToolSubscriptionInput),
+    toolSubscriptions: v.array(ToolSubscriptionInput.extend({ draftTool: v.optional(ToolSubmission) })),
     bundleSubscriptions: v.optional(v.array(BundleSubscriptionInput)),
     modelSubscriptions: v.optional(v.array(ModelSubscriptionInput)),
     accentPreset: v.optional(v.string()),
@@ -423,6 +424,7 @@ export const create = mutation({
     const user = await ctx.auth.getUserIdentity()
     if (!user) throw new Error('Not authenticated')
     const userId = user.tokenIdentifier.split('|')[1]
+    if (!userId) throw new Error('Not authenticated')
 
     const creator = await ctx.db
       .query('creators')
@@ -430,10 +432,19 @@ export const create = mutation({
       .first()
     if (!creator) throw new Error('Creator profile not found. Create one first.')
 
+    // Resolve draft keys before pricing. A later error rolls back every pending tool.
+    const toolSubscriptions = []
+    for (const { draftTool, ...subscription } of args.toolSubscriptions) {
+      if (draftTool) {
+        subscription.toolSlug = (await insertPendingTool(ctx, user.subject, draftTool)).slug
+      }
+      toolSubscriptions.push(subscription)
+    }
+
     // Generate slug and shortId
     const slug = slugifyAscii(args.name, `${creator.slug}-stack`)
     const shortId = await generateUniqueShortId(ctx, 'stacks')
-    const pricing = await calculateStackPricing(ctx, args.toolSubscriptions, args.bundleSubscriptions ?? [])
+    const pricing = await calculateStackPricing(ctx, toolSubscriptions, args.bundleSubscriptions ?? [])
 
     const now = Date.now()
     const id = await ctx.db.insert('stacks', {
@@ -445,7 +456,7 @@ export const create = mutation({
       oneLiner: args.oneLiner,
       description: args.description,
       teamSize: args.teamSize,
-      toolSubscriptions: args.toolSubscriptions,
+      toolSubscriptions,
       bundleSubscriptions: args.bundleSubscriptions,
       modelSubscriptions: args.modelSubscriptions,
       accentPreset: args.accentPreset,

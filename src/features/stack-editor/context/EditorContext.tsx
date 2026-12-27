@@ -11,6 +11,7 @@ import {
 import type { AIResourceCardAttrs } from "@/components/editor/AIResourceCard";
 import type { AIResourceGroupAttrs } from "@/components/editor/AIResourceGroup";
 import type { ResourceType } from "@/features/stack-editor/types";
+import type { DraftTool } from "@/lib/toolTiers";
 
 export type ResourceLookupData = {
 	name: string;
@@ -72,6 +73,7 @@ type EditorContextValue = {
 	removeModelFromEditor: (modelName: string) => void;
 	removeBundleFromEditor: (bundleName: string) => void;
 	removeResourceFromEditor: (stableKey: string, fileName: string) => void;
+	stageTool?: (tool: DraftTool) => void;
 	onResourceUpdate?: (
 		oldName: string,
 		updates: Partial<ResourceLookupData>,
@@ -123,7 +125,7 @@ function removeNodesByMatch(
 		const { pos, size } = nodesToRemove[i];
 		// For inline nodes, replace with text; for block nodes, delete
 		const node = tr.doc.nodeAt(pos);
-		if (node && node.isInline) {
+		if (node?.isInline) {
 			const textNode = schema.text(fallbackText);
 			tr.replaceWith(pos, pos + size, textNode);
 		} else {
@@ -138,12 +140,14 @@ function removeNodesByMatch(
 
 export function EditorProvider({
 	children,
+	stageTool,
 	onResourceUpdate,
 	onToolDescriptionUpdate,
 	onBundleDescriptionUpdate,
 	onModelDescriptionUpdate,
 }: {
 	children: ReactNode;
+	stageTool?: (tool: DraftTool) => void;
 	onResourceUpdate?: (
 		oldName: string,
 		updates: Partial<ResourceLookupData>,
@@ -403,6 +407,7 @@ export function EditorProvider({
 				removeModelFromEditor,
 				removeBundleFromEditor,
 				removeResourceFromEditor,
+				stageTool,
 				onResourceUpdate,
 				onToolDescriptionUpdate,
 				onBundleDescriptionUpdate,

@@ -1,11 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { ExternalLink, Save, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BundleSubscriptionEntry } from "@/components/BundlePicker";
 import { GridBackground } from "@/components/GridBackground";
 import { SignInDialog } from "@/components/SignInDialog";
-import type { ToolSubscriptionEntry } from "@/components/ToolPicker";
+import {
+	draftSubscription,
+	type ToolSubscriptionEntry,
+} from "@/components/ToolPicker";
 import { SYNC_EDITOR_NOTE, SYNC_LABEL_SYNC } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
 import { DetailsStep } from "@/features/stack-editor/components/DetailsStep";
@@ -296,9 +300,6 @@ export function StackEditor({
 				}
 			}
 
-			// Disable draft auto-save BEFORE the mutation to prevent race conditions
-			disableDraftSaving();
-
 			if (mode === "create") {
 				const result = await createStack(payload);
 				// After the mutation resolves, never before: an event fired on intent
@@ -306,6 +307,7 @@ export function StackEditor({
 				captureStackCreated({
 					toolCount: payload.toolSubscriptions.length,
 				});
+				disableDraftSaving();
 				localStorage.removeItem(getDraftKey(undefined, creatorId));
 				navigate({ to: "/stacks/$slug", params: { slug: result.slug } });
 				return;
@@ -316,10 +318,17 @@ export function StackEditor({
 					stackId: initialValue._id,
 					...payload,
 				});
+				disableDraftSaving();
 				localStorage.removeItem(getDraftKey(initialValue.slug));
 			}
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Failed to save stack");
+			setError(
+				cause instanceof ConvexError && typeof cause.data === "string"
+					? cause.data
+					: cause instanceof Error
+						? cause.message
+						: "Failed to save stack",
+			);
 		} finally {
 			setSaving(false);
 		}
@@ -416,6 +425,25 @@ export function StackEditor({
 
 	return (
 		<EditorProvider
+			stageTool={
+				mode === "create"
+					? (tool) => {
+							if (
+								state.toolSubscriptions.some(
+									(entry) =>
+										entry.toolName.trim().toLowerCase() ===
+										tool.name.toLowerCase(),
+								)
+							) {
+								throw new Error("This tool is already in your stack.");
+							}
+							setToolSubscriptions([
+								...state.toolSubscriptions,
+								draftSubscription(tool),
+							]);
+						}
+					: undefined
+			}
 			onResourceUpdate={handleResourceUpdate}
 			onToolDescriptionUpdate={handleToolDescriptionUpdate}
 			onBundleDescriptionUpdate={handleBundleDescriptionUpdate}

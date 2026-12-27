@@ -57,6 +57,7 @@ function selectSavePayload(state: EditorState) {
 		teamSize: state.isTeam ? state.teamSize : undefined,
 		toolSubscriptions: state.toolSubscriptions.map((tool) => ({
 			toolSlug: tool.toolSlug,
+			...(tool.draftTool && { draftTool: tool.draftTool }),
 			tierId: tool.tierId,
 			kind: tool.kind,
 			primaryUsageLabel: tool.primaryUsageLabel,

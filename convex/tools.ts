@@ -1,7 +1,6 @@
 import { mutation, query } from './_generated/server'
-import { v } from 'convex/values'
-import { slugifyAscii } from '../src/lib/slug'
-import { generateUniqueShortId } from './lib/ids'
+import { ConvexError, v } from 'convex/values'
+import { hasEligibleStack, insertPendingTool, ToolSubmission } from './lib/toolSubmission'
 import { assertValidIconUrl } from './lib/iconUrl'
 
 export const listAll = query({
@@ -139,94 +138,25 @@ export const listForEditor = query({
   },
 })
 
-export const create = mutation({
-  args: {
-    name: v.string(),
-    aliases: v.optional(v.array(v.string())),
-    categories: v.array(v.string()),
-    websiteUrl: v.optional(v.string()),
-    tiers: v.array(
-      v.object({
-        name: v.string(),
-        pricingType: v.union(v.literal('fixed'), v.literal('usage'), v.literal('mixed')),
-        fixedAmount: v.optional(v.number()),
-        fixedPeriod: v.optional(v.union(v.literal('month'), v.literal('year'), v.literal('one_time'))),
-      })
-    ),
+export const canSubmit = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const user = await ctx.auth.getUserIdentity()
+    return !!user && hasEligibleStack(ctx, user.tokenIdentifier.split('|')[1])
   },
+})
+
+export const create = mutation({
+  args: ToolSubmission.fields,
   returns: v.id('tools'),
   handler: async (ctx, args) => {
     const user = await ctx.auth.getUserIdentity()
     if (!user) throw new Error('Not authenticated')
-
-    // Check for existing tool with same name (case-insensitive)
-    const allTools = await ctx.db.query('tools').collect()
-    const normalizedName = args.name.trim().toLowerCase()
-    const existingByName = allTools.find(
-      (t) => t.name.trim().toLowerCase() === normalizedName
-    )
-    if (existingByName) {
-      throw new Error(`A tool with the name "${args.name}" already exists`)
+    if (!(await hasEligibleStack(ctx, user.tokenIdentifier.split('|')[1]))) {
+      throw new ConvexError('Create a stack before submitting a new tool.')
     }
-
-    // Check for existing tool with same website URL
-    if (args.websiteUrl) {
-      const normalizedUrl = args.websiteUrl.trim().toLowerCase().replace(/\/$/, '')
-      const existingByUrl = allTools.find(
-        (t) => t.websiteUrl?.trim().toLowerCase().replace(/\/$/, '') === normalizedUrl
-      )
-      if (existingByUrl) {
-        throw new Error(`A tool with the URL "${args.websiteUrl}" already exists (${existingByUrl.name})`)
-      }
-    }
-
-    const baseSlug = slugifyAscii(args.name, 'tool')
-    let slug = baseSlug
-    let suffix = 2
-    while (
-      await ctx.db
-        .query('tools')
-        .withIndex('by_slug', (q) => q.eq('slug', slug))
-        .first()
-    ) {
-      slug = `${baseSlug}-${suffix}`
-      suffix++
-    }
-
-    const now = Date.now()
-    const tiers = args.tiers.map((t, i) => ({
-      tierId: `tier-${i + 1}`,
-      name: t.name,
-      pricing: {
-        pricingType: t.pricingType,
-        ...(t.pricingType === 'fixed' || t.pricingType === 'mixed'
-          ? {
-              fixed: {
-                currency: 'USD',
-                amount: t.fixedAmount ?? 0,
-                period: t.fixedPeriod ?? ('month' as const),
-              },
-            }
-          : {}),
-      },
-      isDefault: i === 0,
-      updatedAt: now,
-    }))
-
-    const shortId = await generateUniqueShortId(ctx, 'tools')
-
-    return await ctx.db.insert('tools', {
-      name: args.name,
-      slug,
-      shortId,
-      categories: args.categories,
-      websiteUrl: args.websiteUrl,
-      tiers,
-      reviewStatus: 'pending',
-      createdBy: user.subject,
-      createdAt: now,
-      updatedAt: now,
-    })
+    return (await insertPendingTool(ctx, user.subject, args)).id
   },
 })
 

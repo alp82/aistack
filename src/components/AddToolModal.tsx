@@ -1,6 +1,7 @@
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { Check, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
 	IconUploadField,
 	type IconValue,
@@ -10,6 +11,7 @@ import {
 	type TierFormData,
 } from "@/components/forms/tierForm";
 import { categoryConfig, type ToolCategory } from "@/config/categoryConfig";
+import type { DraftTool } from "@/lib/toolTiers";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Dialog } from "./ui/Dialog";
@@ -63,6 +65,7 @@ interface SuggestionFormData {
 }
 
 interface AddToolFormProps {
+	onStage?: (tool: DraftTool) => void;
 	onCancel: () => void;
 	onToolCreated: (toolId: string, name?: string) => void;
 	editTool?: ToolData;
@@ -73,6 +76,7 @@ interface AddToolFormProps {
 }
 
 export function AddToolForm({
+	onStage,
 	onCancel,
 	onToolCreated,
 	editTool,
@@ -81,6 +85,8 @@ export function AddToolForm({
 	editingSuggestion,
 	onSuggestionUpdated,
 }: AddToolFormProps) {
+	const nameId = useId();
+	const websiteId = useId();
 	const createTool = useMutation(api.tools.create);
 	const updateToolAdmin = useMutation(api.admin.updateToolFull);
 	const [name, setName] = useState("");
@@ -219,19 +225,22 @@ export function AddToolForm({
 				});
 				onToolUpdated?.(editTool._id);
 			} else {
-				const toolId = await createTool({
+				const tool = {
 					name: name.trim(),
 					categories: showDetails ? selectedCategories : [],
 					websiteUrl: websiteUrl.trim() || undefined,
 					tiers: formattedTiers,
-				});
-				onToolCreated(toolId, name.trim());
+				};
+				if (onStage) onStage(tool);
+				else onToolCreated(await createTool(tool), tool.name);
 			}
 		} catch (err) {
 			let errorMessage = isEditMode
 				? "Failed to update tool"
 				: "Failed to create tool";
-			if (err instanceof Error) {
+			if (err instanceof ConvexError && typeof err.data === "string")
+				errorMessage = err.data;
+			else if (err instanceof Error) {
 				const match = err.message.match(/Uncaught Error: (.+?)(?:\s+at\s+|$)/);
 				errorMessage = match ? match[1] : err.message;
 			}
@@ -256,7 +265,9 @@ export function AddToolForm({
 						? "Modify the suggested changes before approving"
 						: isEditMode
 							? "Update the tool details below"
-							: "Fill in the details below. Your tool will be submitted for review."}
+							: onStage
+								? "We’ll submit this tool for review when you save your stack."
+								: "Fill in the details below. Your tool will be submitted for review."}
 				</p>
 			</div>
 
@@ -276,13 +287,13 @@ export function AddToolForm({
 					<div className="grid grid-cols-2 gap-4">
 						<div className="space-y-2">
 							<Label
-								htmlFor="tool-name"
+								htmlFor={nameId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Tool Name *
 							</Label>
 							<Input
-								id="tool-name"
+								id={nameId}
 								value={name}
 								onChange={(e) => {
 									setName(e.target.value);
@@ -295,13 +306,13 @@ export function AddToolForm({
 
 						<div className="space-y-2">
 							<Label
-								htmlFor="tool-website"
+								htmlFor={websiteId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Website URL{isEditMode && isAdmin ? " *" : ""}
 							</Label>
 							<Input
-								id="tool-website"
+								id={websiteId}
 								value={websiteUrl}
 								onChange={(e) => {
 									setWebsiteUrl(e.target.value);
@@ -570,10 +581,12 @@ export function AddToolForm({
 									: "Submitting..."
 								: isEditMode
 									? "Save Changes"
-									: "Submit for Review"}
+									: onStage
+										? "Add to draft"
+										: "Submit for Review"}
 						</button>
 					</div>
-					{!isEditMode && (
+					{!isEditMode && !onStage && (
 						<p className="text-center text-xs text-fg-muted">
 							Your tool submission will be reviewed before it appears publicly.
 						</p>
