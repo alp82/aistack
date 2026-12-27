@@ -96,6 +96,7 @@ import type * as migrations__archived_migrateStackDescriptions from "../migratio
 import type * as migrations__archived_populateShortIds from "../migrations/_archived/populateShortIds.js";
 import type * as migrations_backup from "../migrations/backup.js";
 import type * as migrations_icons from "../migrations/icons.js";
+import type * as moderation from "../moderation.js";
 import type * as modelImport from "../modelImport.js";
 import type * as models from "../models.js";
 import type * as news from "../news.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   "migrations/_archived/populateShortIds": typeof migrations__archived_populateShortIds;
   "migrations/backup": typeof migrations_backup;
   "migrations/icons": typeof migrations_icons;
+  moderation: typeof moderation;
   modelImport: typeof modelImport;
   models: typeof models;
   news: typeof news;

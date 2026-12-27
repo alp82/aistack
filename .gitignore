@@ -22,3 +22,6 @@ todos.json
 
 # Rendered newsletter previews (scripts/newsletter.ts preview). Generated, never reviewed.
 drafts/newsletter/
+
+# Local bulk moderation receipts and previews
+drafts/moderation/
