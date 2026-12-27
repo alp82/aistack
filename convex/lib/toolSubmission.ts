@@ -1,6 +1,6 @@
 import { MARKED_STACK_MESSAGE, websiteKey } from '../../src/lib/toolSubmission'
 import { isAdmin } from './admin'
-import { followUserLinks } from './userLinks'
+import { hasMeasuredUsage } from './userLinks'
 import { toolTiers } from '../../src/lib/toolTiers'
 import { ConvexError, type Infer, v } from 'convex/values'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
@@ -30,7 +30,7 @@ export async function submissionBlock(ctx: QueryCtx, userId: string, path: 'stan
     .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id)).collect() : []
   if (!stacks.length) return path === 'draft' ? null : 'Create a stack before submitting a new tool.'
   if (!stacks.some(stack => stack.isLowQuality)) return null
-  return (await followUserLinks(ctx, stacks)) ? null : MARKED_STACK_MESSAGE
+  return (await hasMeasuredUsage(ctx, stacks.filter(stack => !stack.isLowQuality))) ? null : MARKED_STACK_MESSAGE
 }
 
 function validWebsite(url: string) {

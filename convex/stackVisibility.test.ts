@@ -140,3 +140,30 @@ test.each(['anonymous', 'other user'])('a hidden stack is absent to %s', async v
     })).toEqual({ counted: false })
   }
 })
+
+test.each(['approve', 'reject'] as const)('a first stack stays hidden until its actual draft tool is approved (%s)', async decision => {
+  const { t, owner, admin, toolId } = await setup()
+  await admin.mutation(api.admin.approveTool, { toolId })
+  // The client supplied the approved Writer slug, but the only saved tool is new.
+  const draftTool = { name: 'New editor', categories: [], tiers: [] }
+  const { _id, slug } = await owner.mutation(api.stacks.create, {
+    ...input, toolSubscriptions: [{ ...subscription, draftTool }],
+  })
+  const saved = await t.run(ctx => ctx.db.get(_id))
+  expect(saved?.toolSubscriptions).toEqual([{ ...subscription, toolSlug: 'new-editor' }])
+  const tool = await t.run(ctx => ctx.db.query('tools')
+    .withIndex('by_slug', q => q.eq('slug', 'new-editor')).unique())
+  if (!tool) throw new Error('Missing submitted tool')
+  expect(tool.reviewStatus).toBe('pending')
+  expect(await t.query(api.stacks.getBySlug, { slug })).toBeNull()
+  expect(await t.query(api.stacks.listPublic)).toEqual([])
+  if (decision === 'approve') {
+    await admin.mutation(api.admin.approveTool, { toolId: tool._id })
+    expect(await t.query(api.stacks.getBySlug, { slug })).toMatchObject({ _id })
+    expect(await t.query(api.stacks.listPublic)).toMatchObject([{ slug }])
+  } else {
+    await admin.mutation(api.admin.rejectTool, { toolId: tool._id })
+    expect(await t.query(api.stacks.getBySlug, { slug })).toBeNull()
+    expect(await t.query(api.stacks.listPublic)).toEqual([])
+  }
+})

@@ -456,7 +456,7 @@ export const create = mutation({
 
     const now = Date.now()
     const id = await ctx.db.insert('stacks', {
-      publicationHold: await listsApprovedTool(ctx, args.toolSubscriptions) ? undefined : true,
+      publicationHold: await listsApprovedTool(ctx, toolSubscriptions) ? undefined : true,
       name: args.name,
       slug,
       shortId,

@@ -1554,16 +1554,18 @@ test('only unmarked stacks with published usage earn followed links for themselv
     }] },
   }))
   expect((await profile())?.followUserLinks).toBe(false)
-  // Day batches can arrive before a sync completes.
-  await publish(hidden._id)
-  expect(await detail(hidden.slug)).toBeNull()
-  expect((await asCreator.query(api.stacks.getBySlug, { slug: hidden.slug }))?.followUserLinks).toBe(false)
-  expect((await profile())?.followUserLinks).toBe(false)
   await publish(marked._id)
   await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))
   expect((await detail(marked.slug))?.followUserLinks).toBe(false)
   expect((await profile())?.followUserLinks).toBe(false)
   expect(await asCreator.query(api.tools.canSubmit)).toBe(false)
+  // Day batches can arrive before a sync completes.
+  await publish(hidden._id)
+  expect(await detail(hidden.slug)).toBeNull()
+  expect((await asCreator.query(api.stacks.getBySlug, { slug: hidden.slug }))?.followUserLinks).toBe(false)
+  expect((await profile())?.followUserLinks).toBe(false)
+  // A held stack still provides measured evidence for its owner.
+  expect(await asCreator.query(api.tools.canSubmit)).toBe(true)
   await publish(synced._id)
   expect(await asCreator.query(api.tools.canSubmit)).toBe(true)
   const page = await detail(synced.slug)
