@@ -1725,7 +1725,8 @@ test.each(['approved', 'pending', 'rejected'] as const)('draft and insert check 
   const id = await owner.mutation(api.tools.create, { ...submission, websiteUrl: 'https://pad.example/' })
   await t.run(ctx => ctx.db.patch(id, { reviewStatus }))
   for (const input of [{ ...submission, name: ' draft PAD ' }, { ...submission, name: 'Other', websiteUrl: 'https://PAD.example' }]) {
-    const message = reviewStatus === 'rejected' ? 'This tool is not accepted.' : 'This tool already exists. Select it from the catalog.'
+    const message = reviewStatus === 'rejected' ? 'This tool is not accepted.'
+      : reviewStatus === 'pending' ? 'This tool already exists.' : 'This tool already exists. Select it from the catalog.'
     expect(await owner.query(api.tools.checkDraft, input)).toBe(message)
     await expect(owner.mutation(api.tools.create, input)).rejects.toThrow(message)
   }

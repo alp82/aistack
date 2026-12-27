@@ -1,3 +1,4 @@
+import { unpriced } from './lib/stackPricing'
 import { followUserLinks } from './lib/userLinks'
 import { isDiscoverable, isPublicStack, listsApprovedTool, previewRole, releaseHold } from './lib/stackVisibility'
 import { mutation, query } from './_generated/server'
@@ -75,7 +76,7 @@ export async function calculateStackPricing(
   }
 
   return {
-    fixedTotal: buildFixedTotal(fixedPrices),
+    fixedTotal: toolSubscriptions.some(unpriced) ? undefined : buildFixedTotal(fixedPrices),
     hasUsageComponent,
   }
 }
@@ -408,6 +409,7 @@ async function insertProjectsForStack(
 
 export const create = mutation({
   args: {
+    expectedStackCount: v.optional(v.number()),
     name: v.string(),
     oneLiner: v.string(),
     description: v.optional(v.string()),
@@ -432,6 +434,17 @@ export const create = mutation({
       .withIndex('by_userId', (q) => q.eq('userId', userId))
       .first()
     if (!creator) throw new Error('Creator profile not found. Create one first.')
+
+    // The picker records the stack count before starting. Concurrent callbacks
+    // read the same index range, so Convex retries the loser against the winner.
+    if (args.expectedStackCount !== undefined) {
+      const owned = await ctx.db.query('stacks')
+        .withIndex('by_creatorId', q => q.eq('creatorId', creator._id)).order('desc').collect()
+      const latest = owned[0]
+      if (latest && owned.length > args.expectedStackCount) {
+        return { _id: latest._id, slug: `${latest.slug}-${latest.shortId}` }
+      }
+    }
 
     const draftCount = args.toolSubscriptions.filter(sub => sub.draftTool).length
     if (draftCount > MAX_DRAFT_TOOLS) throw new ConvexError(TOOL_LIMIT_MESSAGE)
@@ -776,7 +789,7 @@ export const getLandingStats = query({
     for (let i = 0; i < stacks.length; i++) {
       const stack = stacks[i]
       const pricing = pricings[i]
-      if (pricing.fixedTotal.amount) {
+      if (pricing.fixedTotal?.amount) {
         totalCost += pricing.fixedTotal.amount
         stacksWithCost++
       }
@@ -1152,7 +1165,7 @@ export const getPublicSummary = query({
     v.object({
       slug: v.string(),
       name: v.string(),
-      monthlyCost: MoneyValidator,
+      monthlyCost: v.optional(MoneyValidator),
       toolCount: v.number(),
       bundleCount: v.number(),
       modelCount: v.number(),

@@ -153,7 +153,11 @@ export const checkDraft = query({
   returns: v.union(v.string(), v.null()),
   handler: async (ctx, args) => {
     const user = await ctx.auth.getUserIdentity()
-    if (!user) return 'Sign in to add a new tool.'
+    if (!user) {
+      // The public picker checks names only. Neither URLs nor review status are exposed.
+      const problem = await submissionProblem(ctx, { name: args.name, categories: [], tiers: [] })
+      return problem ? 'Name unavailable' : null
+    }
     const block = await submissionBlock(ctx, user.tokenIdentifier.split('|')[1], 'draft')
     return block ?? await submissionProblem(ctx, args)
   },

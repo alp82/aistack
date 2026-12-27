@@ -54,7 +54,8 @@ export async function submissionProblem(ctx: QueryCtx, args: Infer<typeof ToolSu
   const matches = tools.filter(tool => tool.name.trim().toLowerCase() === name.toLowerCase() ||
     (key && tool.websiteUrl && websiteKey(tool.websiteUrl) === key))
   if (matches.some(tool => tool.reviewStatus === 'rejected')) return 'This tool is not accepted.'
-  return matches.length ? 'This tool already exists. Select it from the catalog.' : null
+  if (matches.some(tool => tool.reviewStatus === 'approved')) return 'This tool already exists. Select it from the catalog.'
+  return matches.length ? 'This tool already exists.' : null
 }
 
 // Repeat the draft check at insertion because the catalog may have changed.

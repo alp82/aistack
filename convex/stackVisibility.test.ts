@@ -167,3 +167,71 @@ test.each(['approve', 'reject'] as const)('a first stack stays hidden until its 
     expect(await t.query(api.stacks.listPublic)).toEqual([])
   }
 })
+
+const pick = { ...subscription, price: { pricingType: 'fixed' as const } }
+
+test('concurrent first saves converge, while an explicit additional stack is allowed', async () => {
+  const { owner } = await setup()
+  const create = () => owner.mutation(api.stacks.create, { ...input, expectedStackCount: 0 })
+  const [a, b] = await Promise.all([create(), create()])
+  expect(b).toEqual(a)
+  const next = await owner.mutation(api.stacks.create, { ...input, expectedStackCount: 1 })
+  expect(next._id).not.toEqual(a._id)
+  expect(await owner.query(api.stacks.listMine)).toHaveLength(2)
+})
+
+test('no plan withholds the total on every stack read, even with paid tools', async () => {
+  const { t, owner, admin, toolId } = await setup()
+  await admin.mutation(api.admin.approveTool, { toolId })
+  const { slug, _id } = await owner.mutation(api.stacks.create, {
+    ...input, toolSubscriptions: [pick, { ...pick, toolSlug: 'other', price: {
+      pricingType: 'fixed', fixed: { amount: 25, currency: 'USD', period: 'month' },
+    } }],
+  })
+  expect((await t.query(api.stacks.getPublicSummary, { slug }))?.monthlyCost).toBeUndefined()
+  expect((await t.query(api.stacks.getBySlug, { slug }))?.fixedTotal).toBeUndefined()
+  expect((await t.query(api.stacks.listPublic))[0].fixedTotal).toBeUndefined()
+  const { subscriptionRows } = await import('./discordStats')
+  const result = await t.run(async ctx => subscriptionRows(ctx, (await ctx.db.get(_id))!))
+  // The shared pricing helper and Discord renderer ship together. Check both
+  // ends of the wire even when Convex ships before the website.
+  const { renderAnswerSchema } = await import('../src/features/discord/server/renderContract')
+  const subscriptions = renderAnswerSchema.shape.subscriptions
+  expect(subscriptions.parse(result).rows).toEqual([])
+  expect(result.monthlyUSD === null).toBe(subscriptions.shape.monthlyUSD.isNullable())
+  await owner.mutation(api.stacks.update, { stackId: _id, toolSubscriptions: [
+    { ...pick, price: { pricingType: 'fixed', fixed: { amount: 0, currency: 'USD', period: 'month' } } },
+  ] })
+  expect((await t.query(api.stacks.getPublicSummary, { slug }))?.monthlyCost?.amount).toBe(0)
+})
+
+test('a guest retry reuses the pending submission and cannot release the hold', async () => {
+  const { t, owner, admin, toolId } = await setup()
+  const pending = { ...pick, draftTool: { name: 'Paperloom', categories: [], tiers: [] } }
+  const save = () => owner.mutation(api.stacks.create, {
+    ...input, expectedStackCount: 0, toolSubscriptions: [pending],
+  })
+  const stack = await save()
+  expect(await save()).toEqual(stack)
+  expect(await t.query(api.stacks.getPublicSummary, { slug: stack.slug })).toBeNull()
+  const add = (tools: typeof pending[]) => owner.mutation(api.stacks.create, {
+    ...input, expectedStackCount: 1, toolSubscriptions: tools,
+  })
+  await expect(add([pending])).rejects.toThrow('already exists')
+  await expect(add(Array(6).fill(pending))).rejects.toThrow('up to 5')
+  await admin.mutation(api.admin.approveTool, { toolId })
+  expect(await t.query(api.stacks.listPublic)).toEqual([])
+  await admin.mutation(api.admin.markStackLowQuality, { stackId: stack._id })
+  await expect(add([pending])).rejects.toThrow('low quality')
+})
+
+test('guests can check a name without learning pending or rejected status', async () => {
+  const { t, owner, toolId } = await setup()
+  const draft = { name: ' Writer ', tiers: [], categories: [] }
+  expect(await t.query(api.tools.checkDraft, { ...draft, name: 'Sketchpad' })).toBeNull()
+  for (const reviewStatus of ['pending', 'rejected'] as const) {
+    await t.run(ctx => ctx.db.patch(toolId, { reviewStatus }))
+    expect(await t.query(api.tools.checkDraft, draft)).toBe('Name unavailable')
+    expect(await owner.query(api.tools.checkDraft, draft)).not.toContain('catalog')
+  }
+})

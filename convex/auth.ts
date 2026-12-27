@@ -77,6 +77,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     },
     emailVerification: {
       sendOnSignUp: true,
+      autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
         console.log('[auth] sendVerificationEmail called for:', user.email)
         try {

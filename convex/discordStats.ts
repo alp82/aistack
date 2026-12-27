@@ -1,3 +1,4 @@
+import { unpriced } from './lib/stackPricing'
 import { isDiscoverable, isPublicStack } from './lib/stackVisibility'
 import {
   harnessLabel,
@@ -10,6 +11,8 @@ import { internalQuery, type QueryCtx } from './_generated/server'
 import {
   getNormalizedMonthlyAmount,
   sortToolsByPrice,
+  sumNormalizedMonthlyAmounts,
+  type FixedPrice,
 } from '../src/lib/pricing'
 import { orderCreatorStacks } from './lib/creatorOrder'
 import { resolveCreatorAvatarUrl } from './lib/avatar'
@@ -68,7 +71,7 @@ export const DiscordAnswer = v.object({
   current: Period,
   previous: Period,
   subscriptions: v.object({
-    monthlyUSD: v.number(),
+    monthlyUSD: v.union(v.number(), v.null()),
     rows: v.array(Subscription),
     preview: v.array(Subscription),
     hasMore: v.boolean(),
@@ -276,7 +279,12 @@ async function icon(
 
 export async function subscriptionRows(ctx: QueryCtx, stack: Doc<'stacks'>) {
   const rows = []
+  const prices: Array<FixedPrice | null | undefined> = []
   for (const sub of stack.toolSubscriptions) {
+    if (unpriced(sub)) {
+      prices.push(null)
+      continue
+    }
     const tool = await ctx.db
       .query('tools')
       .withIndex('by_slug', (q) => q.eq('slug', sub.toolSlug))
@@ -288,6 +296,7 @@ export async function subscriptionRows(ctx: QueryCtx, stack: Doc<'stacks'>) {
       included || sponsored
         ? { amount: 0, period: 'month' as const }
         : sub.price.fixed
+    prices.push(fixed)
     rows.push({
       id: `tool:${tool.slug}`,
       name: tool.name,
@@ -321,6 +330,7 @@ export async function subscriptionRows(ctx: QueryCtx, stack: Doc<'stacks'>) {
     const tier = bundle?.tiers.find((t) => t.tierId === sub.tierId)
     if (!bundle || !tier) continue
     const fixed = tier.pricing.fixed
+    prices.push(fixed)
     rows.push({
       id: `bundle:${bundle.slug}`,
       name: bundle.name,
@@ -343,7 +353,7 @@ export async function subscriptionRows(ctx: QueryCtx, stack: Doc<'stacks'>) {
     ({ priceKind: _kind, price: _price, ...row }) => row,
   )
   return {
-    monthlyUSD: sorted.reduce((sum, row) => sum + row.monthlyUSD, 0),
+    monthlyUSD: sumNormalizedMonthlyAmounts(prices),
     rows: sorted,
     preview: sorted.slice(0, 5),
     hasMore: sorted.length > 5,

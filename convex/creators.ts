@@ -26,11 +26,11 @@ const StackCardValidator = v.object({
   slug: v.string(),
   oneLiner: v.string(),
   updatedAt: v.number(),
-  fixedTotal: v.object({
+  fixedTotal: v.optional(v.object({
     currency: v.string(),
     amount: v.number(),
     period: v.union(v.literal('month'), v.literal('year'), v.literal('one_time')),
-  }),
+  })),
   hasUsageComponent: v.boolean(),
   toolCount: v.number(),
   modelCount: v.number(),
@@ -106,7 +106,7 @@ export const getOrCreateForUser = mutation({
       }
     }
 
-    const name = user.name ?? 'Anonymous'
+    const name = user.name?.trim() || "Anonymous"
     const baseSlug = name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
