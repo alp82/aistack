@@ -1596,7 +1596,7 @@ test('standalone tool submission requires an eligible stack owned by the caller'
   const stranger = t.withIdentity({ tokenIdentifier: 'convex|stranger' })
   const checkDenied = async (caller: typeof asCreator) => {
     expect(await caller.query(api.tools.canSubmit)).toBe(false)
-    await expect(caller.mutation(api.tools.create, submission)).rejects.toThrow(/Create a stack|approved tool/)
+    await expect(caller.mutation(api.tools.create, submission)).rejects.toThrow(/Create a stack|measured usage/)
   }
   await checkDenied(asCreator)
   const first = await asCreator.mutation(api.stacks.create, minimalCreateArgs)
@@ -1675,24 +1675,35 @@ test('marked owners cannot submit through a new stack or unlock submission with 
   const { t, owner, create } = await toolOwner()
   const first = await create()
   await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
-  await expect(create([staged])).rejects.toThrow('approved tool')
+  await expect(create([staged])).rejects.toThrow('measured usage')
   await create()
   expect(await owner.query(api.tools.canSubmit)).toBe(false)
-  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('approved tool')
+  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('measured usage')
 })
 
-test('an unmarked stack with an approved tool restores submission after a mark', async () => {
+test('listing an approved tool on a second stack cannot unlock submissions after a mark', async () => {
   const { t, owner, create } = await toolOwner()
   const first = await create()
-  await create([staged])
-  await t.run(ctx => ctx.db.patch(first._id, { isLowQuality: true }))
-  expect(await owner.query(api.tools.canSubmit)).toBe(false)
   await t.run(async ctx => {
-    const tool = await ctx.db.query('tools').unique()
-    if (tool) await ctx.db.patch(tool._id, { reviewStatus: 'approved' })
+    await ctx.db.patch(first._id, { isLowQuality: true })
+    await ctx.db.insert('tools', {
+      ...submission, name: 'Cursor', slug: 'cursor', shortId: 'cursor', reviewStatus: 'approved',
+      createdAt: 1, updatedAt: 1,
+    })
   })
-  expect(await owner.query(api.tools.canSubmit)).toBe(true)
-  await owner.mutation(api.tools.create, { ...submission, name: 'Another' })
+
+  await owner.mutation(api.stacks.create, {
+    ...minimalCreateArgs,
+    toolSubscriptions: [{
+      toolSlug: 'cursor', kind: 'main', primaryUsageLabel: 'Default',
+      price: { pricingType: 'fixed' }, priceKind: 'regular',
+    }],
+  })
+  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('measured usage')
+  await expect(create([staged])).rejects.toThrow('measured usage')
+  expect(await owner.query(api.tools.canSubmit)).toBe(false)
+  expect(await owner.query(api.tools.checkDraft, submission)).toContain('review')
+  expect(await t.run(ctx => ctx.db.query('tools').collect())).toHaveLength(1)
 })
 
 test.each([
@@ -1747,7 +1758,7 @@ test('creating a bare stack after a mark leaves draft and standalone submissions
   const marked = await create()
   await t.run(ctx => ctx.db.patch(marked._id, { isLowQuality: true }))
   await create()
-  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('approved tool')
-  await expect(create([staged])).rejects.toThrow('approved tool')
-  expect(await owner.query(api.tools.checkDraft, submission)).toContain('approved tool')
+  await expect(owner.mutation(api.tools.create, submission)).rejects.toThrow('measured usage')
+  await expect(create([staged])).rejects.toThrow('measured usage')
+  expect(await owner.query(api.tools.checkDraft, submission)).toContain('measured usage')
 })

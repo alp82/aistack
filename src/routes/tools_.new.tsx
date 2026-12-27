@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ArrowLeft } from "lucide-react";
+import { MARKED_STACK_MESSAGE } from "@/lib/toolSubmission";
 import { api } from "../../convex/_generated/api";
 import { AddToolForm } from "../components/AddToolModal";
 import { GridBackground } from "../components/GridBackground";
@@ -22,6 +23,10 @@ export const Route = createFileRoute("/tools_/new")({
 function NewToolPage() {
 	const navigate = useNavigate();
 	const canSubmit = useQuery(api.tools.canSubmit);
+	const stacks = useQuery(
+		api.stacks.listMine,
+		canSubmit === false ? {} : "skip",
+	);
 
 	return (
 		<div className="mx-6 min-h-screen bg-bg-canvas">
@@ -39,7 +44,8 @@ function NewToolPage() {
 				/>
 
 				<div className="mt-12 border-2 border-stroke-strong bg-bg-panel p-8 shadow-[6px_6px_0_var(--stroke-strong)]">
-					{canSubmit === undefined ? (
+					{canSubmit === undefined ||
+					(canSubmit === false && stacks === undefined) ? (
 						<p>Checking your stacks...</p>
 					) : canSubmit === null ? (
 						<div className="space-y-4">
@@ -59,6 +65,18 @@ function NewToolPage() {
 							onCancel={() => navigate({ to: "/tools" })}
 							onToolCreated={() => navigate({ to: "/tools" })}
 						/>
+					) : stacks?.length ? (
+						<div className="space-y-4">
+							<p className="max-w-xl text-fg-secondary">
+								{MARKED_STACK_MESSAGE}
+							</p>
+							<a
+								className="font-mono text-accent-lime underline"
+								href="https://discord.gg/5y4fpyahaF"
+							>
+								Open AI Stack Discord
+							</a>
+						</div>
 					) : (
 						<div className="space-y-4">
 							<h2 className="text-2xl font-bold text-fg-primary">

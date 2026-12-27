@@ -1,4 +1,4 @@
-import { websiteKey } from '../../src/lib/toolSubmission'
+import { MARKED_STACK_MESSAGE, websiteKey } from '../../src/lib/toolSubmission'
 import { isAdmin } from './admin'
 import { followUserLinks } from './userLinks'
 import { toolTiers } from '../../src/lib/toolTiers'
@@ -21,8 +21,6 @@ export const ToolSubmission = v.object({
   ),
 })
 
-const RESTRICTED = 'To submit a new tool, you need an unmarked stack with measured usage or an approved tool.'
-
 // Check only saved evidence. The stack being created cannot qualify itself.
 export async function submissionBlock(ctx: QueryCtx, userId: string, path: 'standalone' | 'draft') {
   if (await isAdmin(ctx)) return null
@@ -32,14 +30,7 @@ export async function submissionBlock(ctx: QueryCtx, userId: string, path: 'stan
     .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id)).collect() : []
   if (!stacks.length) return path === 'draft' ? null : 'Create a stack before submitting a new tool.'
   if (!stacks.some(stack => stack.isLowQuality)) return null
-  const unmarked = stacks.filter(stack => !stack.isLowQuality)
-  if (await followUserLinks(ctx, unmarked)) return null
-  const slugs = new Set(unmarked.flatMap(stack => stack.toolSubscriptions.map(sub => sub.toolSlug)))
-  for (const slug of slugs) {
-    const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
-    if (tool?.reviewStatus === 'approved') return null
-  }
-  return RESTRICTED
+  return (await followUserLinks(ctx, stacks)) ? null : MARKED_STACK_MESSAGE
 }
 
 function validWebsite(url: string) {
