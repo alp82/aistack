@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { DISCORD_COMMAND_DEFINITIONS } from './discordCommandDefinitions'
-import { commandPayload, registerCommands, rendererReady } from './discordRegistration'
+import { commandPayload, registerCommands, rendererReady, requireMatchingRenderer } from './discordRegistration'
 
 const appId = '1540381573243736116'
 const deployed = DISCORD_COMMAND_DEFINITIONS.map((c, i) => ({ ...c, id: String(i), application_id: appId, version: '1', type: 1, nsfw: false, default_member_permissions: null }))
@@ -71,4 +71,47 @@ test('renderer readiness requires matching revision, configured secret and authe
   }
   expect(await rendererReady('https://aistack.to', 'expected', harness([{ commit: 'expected', ready: true }, new Response('', { status: 401 })]).request)).toBe(true)
   expect(await rendererReady('https://aistack.to', 'expected', harness([{ commit: 'expected', ready: true }, new Response('', { status: 503 })]).request)).toBe(false)
+})
+
+describe('renderer switch during registration', () => {
+  const ready = { commit: 'expected', ready: true }
+  const old = { commit: 'old', ready: true }
+  const unauthorized = () => new Response('', { status: 401 })
+
+  test('a successful wait followed by alternating revisions must settle before PUT', async () => {
+    vi.useFakeTimers()
+    try {
+      const renderer = harness([ready, unauthorized(), old, ready, unauthorized(), old, ready, unauthorized(), ready, unauthorized()])
+      expect(await rendererReady('https://renderer.test', 'expected', renderer.request)).toBe(true)
+      const discord = harness([{ id: appId }, [], deployed, deployed])
+      const result = registerCommands({
+        ...discord, appId, token: 'test',
+        beforeWrite: () => requireMatchingRenderer('https://renderer.test', 'expected', renderer.request),
+      })
+      await Promise.all([
+        expect(result).resolves.toMatchObject({ changed: true }),
+        vi.runAllTimersAsync(),
+      ])
+      expect(renderer.calls.filter(c => c.method === 'GET')).toHaveLength(6)
+    } finally { vi.useRealTimers() }
+  })
+
+  test('an old revision cannot write commands even after the wait succeeded', async () => {
+    vi.useFakeTimers()
+    try {
+      const discord = harness([{ id: appId }, []])
+      const request = vi.fn(async () => Response.json(old))
+      expect(await rendererReady('https://renderer.test', 'expected', harness([ready, unauthorized()]).request)).toBe(true)
+      const result = registerCommands({
+        ...discord, appId, token: 'test',
+        beforeWrite: () => requireMatchingRenderer('https://renderer.test', 'expected', request),
+      })
+      await Promise.all([
+        expect(result).rejects.toThrow('registration was not changed'),
+        vi.advanceTimersByTimeAsync(100_000),
+      ])
+      expect(request.mock.calls.length).toBeGreaterThan(1)
+      expect(discord.calls.every(c => c.method === 'GET')).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
 })

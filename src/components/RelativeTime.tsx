@@ -66,33 +66,42 @@ function subscribe(onChange: () => void): () => void {
 export function useRelativeLabel(
 	at: number,
 	style: LabelStyle = "mobile",
+	initialNow?: number,
 ): string {
 	return useSyncExternalStore(
 		subscribe,
 		() => relativeLabel(at, now, style),
-		() => relativeLabel(at, Date.now(), style),
+		() => relativeLabel(at, initialNow ?? Date.now(), style),
 	);
 }
 
 export function RelativeTime({
 	at,
+	initialNow,
 	className,
 }: {
 	readonly at: number;
+	readonly initialNow?: number;
 	readonly className?: string;
 }) {
-	const mobileLabel = useRelativeLabel(at, "mobile");
-	const desktopLabel = useRelativeLabel(at, "desktop");
+	const mobileLabel = useRelativeLabel(at, "mobile", initialNow);
+	const desktopLabel = useRelativeLabel(at, "desktop", initialNow);
 	return (
 		<time
 			dateTime={new Date(at).toISOString()}
 			className={className}
-			suppressHydrationWarning
+			suppressHydrationWarning={initialNow === undefined}
 		>
-			<span className="md:hidden" suppressHydrationWarning>
+			<span
+				className="md:hidden"
+				suppressHydrationWarning={initialNow === undefined}
+			>
 				{mobileLabel}
 			</span>
-			<span className="hidden md:inline" suppressHydrationWarning>
+			<span
+				className="hidden md:inline"
+				suppressHydrationWarning={initialNow === undefined}
+			>
 				{desktopLabel}
 			</span>
 		</time>

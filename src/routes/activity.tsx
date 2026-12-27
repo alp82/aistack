@@ -1,9 +1,9 @@
-import { loadActivityBand, useActivityBand } from "@/features/activity/band";
 import { convexQuery } from "@convex-dev/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityPage } from "@/features/activity/ActivityPage";
+import { loadActivityBand, useActivityBand } from "@/features/activity/band";
 import type { FeedFilter } from "@/features/activity/feed";
 import { seoMeta } from "@/lib/seo";
 import { api } from "../../convex/_generated/api";
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/activity")({
 				convexQuery(api.activityFeed.stream, {}),
 			),
 		]);
-		return { band, stream };
+		return { band, stream, nowMs: Date.now() };
 	},
 	head: () => ({
 		meta: seoMeta({
@@ -42,7 +42,11 @@ export const Route = createFileRoute("/activity")({
 });
 
 function Activity() {
-	const { band: loadedBand, stream: loadedStream } = Route.useLoaderData();
+	const {
+		band: loadedBand,
+		stream: loadedStream,
+		nowMs,
+	} = Route.useLoaderData();
 	const [filter, setFilter] = useState<FeedFilter>("all");
 	const [limit, setLimit] = useState<number | undefined>(undefined);
 
@@ -56,9 +60,6 @@ function Activity() {
 	const held = useRef(loadedStream);
 	if (live !== undefined) held.current = live;
 	const stream = live ?? held.current;
-
-	// One clock per mount: the day kickers must not disagree between rows.
-	const nowMs = useMemo(() => Date.now(), []);
 
 	return (
 		<ActivityPage

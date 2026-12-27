@@ -81,13 +81,12 @@ export function ActivityPage({
 								{opensDay ? (
 									<div
 										className={`${MONO_LABEL} mb-4 mt-12 text-fg-muted first:mt-0`}
-										suppressHydrationWarning
 									>
 										{day}
 									</div>
 								) : null}
 								<ul>
-									<FeedRowItem row={row} />
+									<FeedRowItem row={row} initialNow={nowMs} />
 								</ul>
 							</div>
 						);

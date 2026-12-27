@@ -47,19 +47,23 @@ export function fmtProjects(usage: Band["usage"]): string {
 
 /** The calendar kicker over a group of rows: TODAY, YESTERDAY, WED 05 AUG. */
 export function dayBucket(at: number, now: number): string {
-	const startOf = (ms: number) => {
-		const d = new Date(ms);
-		return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-	};
-	const daysBack = Math.round((startOf(now) - startOf(at)) / DAY_MS);
+	// Match the activity band's UTC buckets. A different boundary also
+	// changes which rows insert a heading during hydration.
+	const daysBack = Math.floor(now / DAY_MS) - Math.floor(at / DAY_MS);
 	if (daysBack === 0) return "TODAY";
 	if (daysBack === 1) return "YESTERDAY";
 	// `WED 05 AUG`, assembled part by part: the locale's own short date puts a
 	// comma in ("Wed, Aug 05") and orders it the other way.
 	const d = new Date(at);
-	const weekday = d.toLocaleDateString("en-US", { weekday: "short" });
-	const month = d.toLocaleDateString("en-US", { month: "short" });
-	const day = String(d.getDate()).padStart(2, "0");
+	const weekday = d.toLocaleDateString("en-US", {
+		weekday: "short",
+		timeZone: "UTC",
+	});
+	const month = d.toLocaleDateString("en-US", {
+		month: "short",
+		timeZone: "UTC",
+	});
+	const day = String(d.getUTCDate()).padStart(2, "0");
 	return `${weekday} ${day} ${month}`.toUpperCase();
 }
 

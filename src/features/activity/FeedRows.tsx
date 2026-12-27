@@ -79,7 +79,13 @@ function Headline({ row }: { readonly row: FeedRow }) {
 	);
 }
 
-export function FeedRowItem({ row }: { readonly row: FeedRow }) {
+export function FeedRowItem({
+	row,
+	initialNow,
+}: {
+	readonly row: FeedRow;
+	readonly initialNow?: number;
+}) {
 	const facts =
 		row.event.type === "sync.landed"
 			? syncFacts(row)
@@ -104,6 +110,7 @@ export function FeedRowItem({ row }: { readonly row: FeedRow }) {
 			</div>
 			<RelativeTime
 				at={row.at}
+				initialNow={initialNow}
 				className="shrink-0 pt-1 font-mono text-xs text-fg-muted/50"
 			/>
 		</li>

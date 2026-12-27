@@ -41,6 +41,19 @@ export async function rendererReady(origin: string, commit: string, request: Fet
   } catch { return false }
 }
 
+export async function requireMatchingRenderer(origin: string, commit: string, request: Fetch = fetch) {
+  // Coolify can route successive requests to different revisions during a switch.
+  const deadline = Date.now() + 90_000
+  let previousMatch = false
+  while (Date.now() < deadline) {
+    const matches = await rendererReady(origin, commit, request)
+    if (matches && previousMatch) return
+    previousMatch = matches
+    await new Promise(resolve => setTimeout(resolve, 5_000))
+  }
+  throw new Error('Web renderer is not ready at the deployment revision; registration was not changed')
+}
+
 export async function registerCommands(options: {
   appId: string
   token: string

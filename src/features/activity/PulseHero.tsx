@@ -102,11 +102,11 @@ function Chip({
 }) {
 	return (
 		<div
-			className="pointer-events-none absolute z-10"
+			className="pointer-events-none absolute left-0 z-10 w-max"
 			style={{
-				left: `${Math.min(Math.max(x, 0.08), 0.92) * 100}%`,
 				top: `${y * 100}%`,
-				transform: `translate(-50%, ${below ? "10px" : "calc(-100% - 10px)"})`,
+				// Center on the point, clamping the full label inside the chart.
+				transform: `translate(clamp(0px, ${x * 100}cqw - 50%, 100cqw - 100%), ${below ? "10px" : "calc(-100% - 10px)"})`,
 			}}
 		>
 			<div className="flex items-center gap-1.5 bg-bg-canvas/85 px-2 py-1 font-mono text-[11px] whitespace-nowrap backdrop-blur-[2px]">
@@ -190,7 +190,7 @@ function TokenTrend({ points }: { readonly points: readonly DayPoint[] }) {
 		<div className="mt-16 w-full max-w-2xl">
 			<div
 				ref={ref}
-				className="relative touch-none"
+				className="relative touch-none [container-type:inline-size]"
 				style={{ height: TREND_HEIGHT }}
 				onPointerMove={(e) => pick(e.clientX)}
 				onPointerDown={(e) => pick(e.clientX)}
