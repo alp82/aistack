@@ -294,50 +294,52 @@ export function StackOgImage({
 							minWidth: "280px",
 						}}
 					>
-						<div
-							style={{
-								display: "flex",
-								alignItems: "baseline",
-								justifyContent: "flex-end",
-								width: "100%",
-							}}
-						>
-							<span
+						{fixedTotal && (
+							<div
 								style={{
-									fontSize: "82px",
-									fontWeight: 900,
-									color: "#fafafa",
-									lineHeight: 1,
+									display: "flex",
+									alignItems: "baseline",
+									justifyContent: "flex-end",
+									width: "100%",
 								}}
 							>
-								${displayPrice.amountText}
-							</span>
-							{hasUsageComponent && (
 								<span
 									style={{
 										fontSize: "82px",
 										fontWeight: 900,
-										color: accent.base,
+										color: "#fafafa",
 										lineHeight: 1,
 									}}
 								>
-									+
+									${displayPrice.amountText}
 								</span>
-							)}
-							<span
-								style={{
-									fontSize: "34px",
-									color: "#71717a",
-									marginLeft: "6px",
-									fontWeight: 500,
-									lineHeight: 1,
-									alignSelf: "flex-end",
-									paddingBottom: "10px",
-								}}
-							>
-								{displayPrice.suffix}
-							</span>
-						</div>
+								{hasUsageComponent && (
+									<span
+										style={{
+											fontSize: "82px",
+											fontWeight: 900,
+											color: accent.base,
+											lineHeight: 1,
+										}}
+									>
+										+
+									</span>
+								)}
+								<span
+									style={{
+										fontSize: "34px",
+										color: "#71717a",
+										marginLeft: "6px",
+										fontWeight: 500,
+										lineHeight: 1,
+										alignSelf: "flex-end",
+										paddingBottom: "10px",
+									}}
+								>
+									{displayPrice.suffix}
+								</span>
+							</div>
+						)}
 						<span
 							style={{
 								fontSize: "16px",

@@ -9,6 +9,7 @@ import {
 	draftSubscription,
 	type ToolSubscriptionEntry,
 } from "@/components/ToolPicker";
+import { canSync } from "@/features/measured/canSync";
 import { SYNC_EDITOR_NOTE, SYNC_LABEL_SYNC } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
 import { DetailsStep } from "@/features/stack-editor/components/DetailsStep";
@@ -282,7 +283,7 @@ export function StackEditor({
 		}
 
 		if (guestSession) {
-			navigate({ to: "/signin-create", search: { redirect: "/stacks/new" } });
+			navigate({ to: "/signin-create", search: { finish: undefined } });
 			return;
 		}
 
@@ -548,17 +549,18 @@ export function StackEditor({
 							)}
 
 							{/* Sync comes before step 1: it fills in what the steps cannot. */}
-							{mode === "edit" && (
-								<div className="mb-8 flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-stroke-subtle pb-8 sm:mb-12">
-									<SyncCommand label={SYNC_LABEL_SYNC} />
-									<span className="text-sm text-fg-muted">
-										{SYNC_EDITOR_NOTE}
-									</span>
-									<span className="ml-auto">
-										<SyncHowLink />
-									</span>
-								</div>
-							)}
+							{mode === "edit" &&
+								state.toolSubscriptions.some((t) => canSync(t.toolSlug)) && (
+									<div className="mb-8 flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-stroke-subtle pb-8 sm:mb-12">
+										<SyncCommand label={SYNC_LABEL_SYNC} />
+										<span className="text-sm text-fg-muted">
+											{SYNC_EDITOR_NOTE}
+										</span>
+										<span className="ml-auto">
+											<SyncHowLink />
+										</span>
+									</div>
+								)}
 
 							{/* Stack Details Section */}
 							<DetailsStep

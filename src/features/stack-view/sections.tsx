@@ -224,11 +224,11 @@ export function GuideSection({
 							<p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-fg-secondary">
 								No guide
 							</p>
-							<p className="mt-2 text-sm leading-relaxed text-fg-muted">
-								{isOwner
-									? "Add setup notes so others can reproduce your stack."
-									: "Stacker did not add a guide yet."}
-							</p>
+							{!isOwner && (
+								<p className="mt-2 text-sm leading-relaxed text-fg-muted">
+									Stacker did not add a guide yet.
+								</p>
+							)}
 							{isOwner && (
 								<Link
 									to="/stacks/$slug/edit"

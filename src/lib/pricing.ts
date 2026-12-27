@@ -34,9 +34,18 @@ export function getNormalizedMonthlyAmount(price?: FixedPrice | null): number {
 	}
 }
 
+// Undefined means no fixed component (e.g. usage billing). Null means a
+// missing plan, so the monthly total cannot be determined.
+export function sumNormalizedMonthlyAmounts(
+	prices: Array<FixedPrice | undefined>,
+): number;
 export function sumNormalizedMonthlyAmounts(
 	prices: Array<FixedPrice | null | undefined>,
-): number {
+): number | null;
+export function sumNormalizedMonthlyAmounts(
+	prices: Array<FixedPrice | null | undefined>,
+): number | null {
+	if (prices.includes(null)) return null;
 	return prices.reduce(
 		(total, price) => total + getNormalizedMonthlyAmount(price),
 		0,
@@ -171,3 +180,5 @@ export function formatPricingSummary(
 
 	return "free";
 }
+
+export { unpriced } from "../../convex/lib/stackPricing";

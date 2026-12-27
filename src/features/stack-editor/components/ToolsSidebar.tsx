@@ -29,7 +29,7 @@ import { UnifiedResourceList } from "@/components/UnifiedResourceList";
 import { MeasuredModels } from "@/features/stack-editor/components/MeasuredModels";
 import { useEditorContext } from "@/features/stack-editor/context/EditorContext";
 import type { Resource } from "@/features/stack-editor/types";
-import { sumNormalizedMonthlyAmounts } from "@/lib/pricing";
+import { sumNormalizedMonthlyAmounts, unpriced } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -288,6 +288,7 @@ function ToolsSidebar({
 
 	// Calculate total monthly price from tools and bundles
 	const totalMonthlyPrice = useMemo(() => {
+		if (tools.some(unpriced)) return null;
 		return sumNormalizedMonthlyAmounts([
 			...tools.map((tool) => tool.price.fixed),
 			...bundles.map((bundle) => bundle.price?.fixed),
@@ -621,12 +622,14 @@ function ToolsSidebar({
 						{"// STACK COSTS"}
 					</p>
 					<div className="mt-2">
-						<PriceDisplay
-							amount={totalMonthlyPrice}
-							rounding="exact"
-							size="md"
-							className="text-fg-primary"
-						/>
+						{totalMonthlyPrice !== null && (
+							<PriceDisplay
+								amount={totalMonthlyPrice}
+								rounding="exact"
+								size="md"
+								className="text-fg-primary"
+							/>
+						)}
 					</div>
 					<p className="mt-1 font-mono text-[10px] text-fg-muted">
 						{tools.length} tool{tools.length !== 1 ? "s" : ""} •{" "}
@@ -682,12 +685,14 @@ function ToolsSidebar({
 						{"// STACK COSTS"}
 					</p>
 					<div className="mt-2">
-						<PriceDisplay
-							amount={totalMonthlyPrice}
-							rounding="exact"
-							size="md"
-							className="text-fg-primary"
-						/>
+						{totalMonthlyPrice !== null && (
+							<PriceDisplay
+								amount={totalMonthlyPrice}
+								rounding="exact"
+								size="md"
+								className="text-fg-primary"
+							/>
+						)}
 					</div>
 					<p className="mt-1 font-mono text-[10px] text-fg-muted">
 						{tools.length} tool{tools.length !== 1 ? "s" : ""} •{" "}

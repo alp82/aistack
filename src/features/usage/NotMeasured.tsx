@@ -13,7 +13,6 @@ import {
 	SYNC_CMD_COMMENT,
 	SYNC_LABEL_OWNER,
 	SYNC_LABEL_STATS,
-	SYNC_OWNER_NOTE,
 	SYNC_STATS_NOTE,
 } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
@@ -102,7 +101,6 @@ export function OwnerSyncBar() {
 		<div className="border-b border-stroke-strong bg-bg-panel px-6">
 			<div className="mx-auto flex max-w-content flex-wrap items-center gap-x-5 gap-y-3 py-3">
 				<SyncCommand label={SYNC_LABEL_OWNER} />
-				<span className="text-sm text-fg-muted">{SYNC_OWNER_NOTE}</span>
 				<span className="ml-auto">
 					<SyncHowLink />
 				</span>

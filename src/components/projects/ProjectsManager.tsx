@@ -235,16 +235,10 @@ export function ProjectsManager({
 			)}
 			{isOwner && isEmpty && (
 				<div className="mb-8 border border-stroke-subtle bg-bg-canvas p-6">
-					<p className="text-sm text-fg-secondary leading-relaxed">
-						No projects yet. Add a project to showcase what you build with this
-						stack.
-					</p>
-					<div className="mt-4">
-						<NewProjectButton
-							label="Add a project"
-							onClick={() => setDialog({ mode: "create" })}
-						/>
-					</div>
+					<NewProjectButton
+						label="Add a project"
+						onClick={() => setDialog({ mode: "create" })}
+					/>
 				</div>
 			)}
 			{!isOwner && isEmpty && (

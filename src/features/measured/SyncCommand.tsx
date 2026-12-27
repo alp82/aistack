@@ -70,7 +70,7 @@ export function SyncCommand({
 				)}
 			>
 				<span className="select-none text-accent-lime">$</span>
-				<code className="truncate">{SYNC_CMD}</code>
+				<code className="whitespace-normal break-all">{SYNC_CMD}</code>
 				<span className="ml-auto pl-2 text-fg-muted transition-colors group-hover:text-accent-lime">
 					{copied ? (
 						<Check size={lg ? 16 : 14} />

@@ -12,6 +12,7 @@ import { JsonLd } from "@/components/JsonLd";
 import type { ModelItemData } from "@/components/ModelItem";
 import { ProjectsSection } from "@/components/ProjectsSection";
 import { SaveTokensBar } from "@/features/efficiency/TokenEfficiency";
+import { canSync } from "@/features/measured/canSync";
 import {
 	type BundleLookupData,
 	EditorProvider,
@@ -174,11 +175,10 @@ export const Route = createFileRoute("/stacks/$slug")({
 
 		const stack = loaderData.stack;
 		const toolCount = stack.tools.length;
-		const costText = formatPricingSummary(
-			stack.fixedTotal,
-			stack.hasUsageComponent,
-		);
-		const description = `${stack.oneLiner} • ${toolCount} tools • ${costText}`;
+		const costText = stack.fixedTotal
+			? formatPricingSummary(stack.fixedTotal, stack.hasUsageComponent)
+			: "";
+		const description = `${stack.oneLiner} • ${toolCount} tools${costText ? ` • ${costText}` : ""}`;
 		const ogImageUrl = `${SITE_URL}/api/og/stack/${stack.slug}?v=${stack.updatedAt ?? stack._creationTime}`;
 
 		return {
@@ -351,19 +351,22 @@ function StackDetailsPage() {
 		);
 	}
 
-	const costText = formatPricingSummary(
-		stack.fixedTotal,
-		stack.hasUsageComponent,
-	);
+	const costText = stack.fixedTotal
+		? formatPricingSummary(stack.fixedTotal, stack.hasUsageComponent)
+		: "";
 
 	// The settled order (spec `docs/specs/workflow-surface.md`): Stats 01,
 	// Projects 02, Tools 03, Guide 04. Tools renders only when it has
 	// content, so the NUMBER is the position among the sections that render.
 	// `buildPageSections` assigns it once, and both the nav and the sections
 	// take it from there.
+	const syncable = stack.tools.some((t: ViewTool) => canSync(t.slug));
+	const showUsage = Boolean(
+		syncable || usage?.hasDays || usage?.legacy || loadedStats,
+	);
 	const sections = buildPageSections({
 		usage: {
-			present: true,
+			present: showUsage,
 			stat: usageStat(
 				usage?.hasDays && usage.current
 					? usage.current.totalTokens
@@ -387,15 +390,16 @@ function StackDetailsPage() {
 					data={{
 						type: "SoftwareApplication",
 						name: stack.name,
-						description: `${stack.oneLiner} • ${stack.tools.length} tools • ${costText}`,
+						description: `${stack.oneLiner} • ${stack.tools.length} tools${costText ? ` • ${costText}` : ""}`,
 						url: `/stacks/${stack.slug}`,
 						author: stack.creator?.name,
-						...(stack.fixedTotal?.amount > 0 && {
-							offers: {
-								price: String(stack.fixedTotal.amount),
-								priceCurrency: "USD",
-							},
-						}),
+						...(stack.fixedTotal &&
+							stack.fixedTotal.amount > 0 && {
+								offers: {
+									price: String(stack.fixedTotal.amount),
+									priceCurrency: "USD",
+								},
+							}),
 					}}
 				/>
 				<ViewLookupDataSync
@@ -406,6 +410,7 @@ function StackDetailsPage() {
 				<div className={accentClassFor(stack.accentPreset)}>
 					<div className="bg-bg-canvas">
 						{upvoteStatus?.isOwner &&
+							syncable &&
 							usage !== undefined &&
 							!usage?.hasDays &&
 							!usage?.legacy && <OwnerSyncBar />}
@@ -432,6 +437,7 @@ function StackDetailsPage() {
 							className="mx-auto mb-3 max-w-7xl px-6"
 						/>
 						<OwnerToolsDrawer
+							syncable={syncable}
 							stackId={stack._id}
 							stackSlug={stack.slug}
 							isOwner={upvoteStatus?.isOwner ?? false}
@@ -454,15 +460,17 @@ function StackDetailsPage() {
 
 						{/* The journey (#40, reordered by #58, merged by #307): Stats 01,
 					    Projects 02, Tools 03, Guide 04. What ran comes first. */}
-						<UsageSection
-							index={numberOf("usage") ?? 1}
-							slug={stack.slug}
-							isOwner={upvoteStatus?.isOwner ?? false}
-							stackToolSlugs={stack.tools.map((t: ViewTool) => t.slug)}
-							range={PAGE_RANGE}
-							initialUsage={usage}
-							initialStats={loadedStats}
-						/>
+						{showUsage && (
+							<UsageSection
+								index={numberOf("usage") ?? 1}
+								slug={stack.slug}
+								isOwner={upvoteStatus?.isOwner ?? false}
+								stackToolSlugs={stack.tools.map((t: ViewTool) => t.slug)}
+								range={PAGE_RANGE}
+								initialUsage={usage}
+								initialStats={loadedStats}
+							/>
+						)}
 
 						<ProjectsSection
 							index={numberOf("projects") ?? 2}

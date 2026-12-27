@@ -3,7 +3,7 @@ import { Gift, Package, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { categoryConfig, type ToolCategory } from "@/config/categoryConfig";
 import { useEditorContext } from "@/features/stack-editor/context/EditorContext";
-import { sortToolsByPrice } from "@/lib/pricing";
+import { sortToolsByPrice, unpriced } from "@/lib/pricing";
 import { type DraftTool, toolTiers } from "@/lib/toolTiers";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -385,6 +385,16 @@ interface ToolEntryProps {
 	bundleSubscriptions?: Array<{ bundleSlug: string; bundleName: string }>;
 }
 
+function coveredPrice(
+	price: ToolSubscriptionEntry["price"],
+): ToolSubscriptionEntry["price"] {
+	if (price.pricingType === "fixed" && !price.fixed) return price;
+	return {
+		pricingType: "fixed",
+		fixed: { currency: "USD", amount: 0, period: "month" },
+	};
+}
+
 function ToolEntry({
 	entry,
 	onUpdate,
@@ -416,13 +426,15 @@ function ToolEntry({
 	const isSponsored = entry.priceKind === "sponsored";
 
 	// Format price display
-	const priceDisplay = isBundle
-		? "Bundled · $0"
-		: isSponsored
-			? "Sponsored · $0"
-			: entry.price.fixed
-				? `$${entry.price.fixed.amount}/${entry.price.fixed.period === "one_time" ? "once" : entry.price.fixed.period}${hasUsagePricing ? " + usage" : ""}`
-				: "Usage-based";
+	const priceDisplay = unpriced(entry)
+		? ""
+		: isBundle
+			? "Bundled · $0"
+			: isSponsored
+				? "Sponsored · $0"
+				: entry.price.fixed
+					? `$${entry.price.fixed.amount}/${entry.price.fixed.period === "one_time" ? "once" : entry.price.fixed.period}${hasUsagePricing ? " + usage" : ""}`
+					: "Usage-based";
 
 	const handleToggleBundle = useCallback(() => {
 		if (isBundle) {
@@ -444,10 +456,7 @@ function ToolEntry({
 				priceKind: "bundle",
 				bundleSlug: bundleSubscriptions?.[0]?.bundleSlug,
 				originalTierPrice: tier?.pricing.fixed ?? entry.originalTierPrice,
-				price: {
-					pricingType: "fixed",
-					fixed: { currency: "USD", amount: 0, period: "month" },
-				},
+				price: coveredPrice(entry.price),
 			});
 		}
 	}, [
@@ -479,10 +488,7 @@ function ToolEntry({
 				priceKind: "sponsored",
 				bundleSlug: undefined,
 				originalTierPrice: tier?.pricing.fixed ?? entry.originalTierPrice,
-				price: {
-					pricingType: "fixed",
-					fixed: { currency: "USD", amount: 0, period: "month" },
-				},
+				price: coveredPrice(entry.price),
 			});
 		}
 	}, [
@@ -542,7 +548,7 @@ function ToolEntry({
 					{tiers.length > 0 && (
 						<TierSelector
 							tiers={tiers}
-							value={entry.tierId ?? tiers[0]?.tierId ?? ""}
+							value={entry.tierId ?? ""}
 							onChange={handleTierChange}
 							className="w-full"
 						/>
@@ -621,23 +627,27 @@ function ToolEntry({
 									type="number"
 									min={0}
 									step={0.01}
-									value={entry.price.fixed?.amount ?? 0}
+									value={entry.price.fixed?.amount ?? ""}
 									onChange={(e) =>
 										onUpdate({
 											price: {
 												...entry.price,
 												pricingType: "fixed",
-												fixed: {
-													currency: "USD",
-													amount: Number(e.target.value),
-													period: entry.price.fixed?.period ?? "month",
-												},
+												fixed:
+													e.target.value === ""
+														? undefined
+														: {
+																currency: "USD",
+																amount: Number(e.target.value),
+																period: entry.price.fixed?.period ?? "month",
+															},
 											},
 										})
 									}
 									className="h-8 w-20 border-2 border-stroke-subtle bg-bg-panel font-mono text-xs"
 								/>
 								<select
+									disabled={!entry.price.fixed}
 									value={entry.price.fixed?.period ?? "month"}
 									onChange={(e) =>
 										onUpdate({

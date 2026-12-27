@@ -551,7 +551,7 @@ describe("measured against authored", () => {
 	});
 });
 
-it("explains the hold and removes public actions before sharing is possible", () => {
+it("marks the hold and removes public actions before sharing is possible", () => {
 	render(
 		<StackHeader
 			{...props({
@@ -560,10 +560,15 @@ it("explains the hold and removes public actions before sharing is possible", ()
 			})}
 		/>,
 	);
-	expect(screen.getByText("Only you can see this stack.")).toBeInTheDocument();
-	expect(
-		screen.getByText(/add a tool you use.*sync your usage/i),
-	).toBeInTheDocument();
+	expect(screen.getByText("Private · In review")).toBeInTheDocument();
 	expect(screen.queryByTestId("share-menu")).toBeNull();
 	expect(screen.queryByRole("button", { name: /upvote|report/i })).toBeNull();
+});
+
+it("omits the monthly badge when the stack has no plan total", () => {
+	render(
+		<StackHeader {...props({ stack: withStack({ fixedTotal: undefined }) })} />,
+	);
+	expect(screen.queryByText(/\$0/)).toBeNull();
+	expect(screen.queryByText(/\/mo/)).toBeNull();
 });

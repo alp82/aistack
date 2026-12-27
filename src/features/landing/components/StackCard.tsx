@@ -107,6 +107,7 @@ function StackCard({ stack }: StackCardProps) {
 									{stack.creator.xHandle && (
 										<span className="inline-flex items-center gap-1 font-mono text-[10px] text-fg-muted transition-colors shrink-0">
 											<svg
+												aria-hidden="true"
 												className="size-3 shrink-0"
 												viewBox="0 0 24 24"
 												fill="currentColor"
@@ -121,13 +122,15 @@ function StackCard({ stack }: StackCardProps) {
 								</div>
 							</div>
 							<div className="text-right shrink-0">
-								<PriceDisplay
-									amount={stack.fixedTotal?.amount ?? 0}
-									period="month"
-									rounding="floor"
-									hasUsageComponent={stack.hasUsageComponent}
-									className="text-fg-primary group-hover:text-accent-lime transition-colors"
-								/>
+								{stack.fixedTotal && (
+									<PriceDisplay
+										amount={stack.fixedTotal.amount}
+										period="month"
+										rounding="floor"
+										hasUsageComponent={stack.hasUsageComponent}
+										className="text-fg-primary group-hover:text-accent-lime transition-colors"
+									/>
+								)}
 								<div className="text-[10px] font-semibold text-fg-muted uppercase tracking-wide mt-0.5">
 									{stack.teamSize ? `Team ${stack.teamSize}` : "Solo"}
 								</div>

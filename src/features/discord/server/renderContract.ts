@@ -107,7 +107,7 @@ export const renderAnswerSchema = z.strictObject({
 	current: period,
 	previous: period,
 	subscriptions: z.strictObject({
-		monthlyUSD: n,
+		monthlyUSD: n.nullable(),
 		rows: list(subscription),
 		preview: z.array(subscription).max(5),
 		hasMore: z.boolean(),

@@ -127,9 +127,13 @@ function filterPreviewStacks(
 			case "newest":
 				return b._creationTime - a._creationTime;
 			case "price_low":
-				return (a.fixedTotal?.amount ?? 0) - (b.fixedTotal?.amount ?? 0);
 			case "price_high":
-				return (b.fixedTotal?.amount ?? 0) - (a.fixedTotal?.amount ?? 0);
+				if (!a.fixedTotal || !b.fixedTotal)
+					return Number(!!b.fixedTotal) - Number(!!a.fixedTotal);
+				return (
+					(a.fixedTotal.amount - b.fixedTotal.amount) *
+					(sortOption === "price_low" ? 1 : -1)
+				);
 			default:
 				return 0;
 		}

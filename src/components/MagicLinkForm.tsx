@@ -1,12 +1,12 @@
 import { Mail } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { LastUsedLoginMethodTag } from "./LastUsedLoginMethodTag";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 
 type MagicLinkFormProps = {
-	callbackURL: string;
+	callbackURL: string | (() => Promise<string>);
 	disabled?: boolean;
 	lastUsed?: boolean;
 };
@@ -16,6 +16,7 @@ export function MagicLinkForm({
 	disabled,
 	lastUsed,
 }: MagicLinkFormProps) {
+	const emailId = useId();
 	const [email, setEmail] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [sent, setSent] = useState(false);
@@ -29,7 +30,8 @@ export function MagicLinkForm({
 		try {
 			const result = await authClient.signIn.magicLink({
 				email,
-				callbackURL,
+				callbackURL:
+					typeof callbackURL === "function" ? await callbackURL() : callbackURL,
 			});
 			if (result.error) {
 				setError(result.error.message || "Failed to send magic link");
@@ -80,13 +82,13 @@ export function MagicLinkForm({
 
 			<div className="space-y-2">
 				<Label
-					htmlFor="magic-link-email"
+					htmlFor={emailId}
 					className="font-mono text-xs uppercase tracking-widest text-fg-muted"
 				>
 					Email
 				</Label>
 				<Input
-					id="magic-link-email"
+					id={emailId}
 					type="email"
 					value={email}
 					onChange={(e) => setEmail(e.target.value)}

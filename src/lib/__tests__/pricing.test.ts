@@ -4,7 +4,11 @@
  * until `orderToolsForDisplay` is added to src/lib/pricing.ts.
  */
 import { describe, expect, it } from "vitest";
-import { orderToolsForDisplay, type SortableTool } from "@/lib/pricing";
+import {
+	orderToolsForDisplay,
+	type SortableTool,
+	sumNormalizedMonthlyAmounts,
+} from "@/lib/pricing";
 
 // ---------------------------------------------------------------------------
 // Fixture helpers
@@ -197,4 +201,12 @@ describe("orderToolsForDisplay", () => {
 			"Misc40",
 		]);
 	});
+});
+
+it("omits a monthly total with a missing plan and retains explicit free plans", () => {
+	const paid = { amount: 25, period: "month" } as const;
+	expect(sumNormalizedMonthlyAmounts([null])).toBeNull();
+	expect(sumNormalizedMonthlyAmounts([paid, null])).toBeNull();
+	expect(sumNormalizedMonthlyAmounts([paid, undefined])).toBe(25);
+	expect(sumNormalizedMonthlyAmounts([{ ...paid, amount: 0 }])).toBe(0);
 });

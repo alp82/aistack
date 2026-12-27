@@ -111,15 +111,10 @@ export function StackHeader({
 						)}
 					>
 						<strong className="mr-2 font-mono text-accent-lime">
-							{stack.previewAs === "owner"
-								? "Only you can see this stack."
-								: "Admin preview."}
-						</strong>{" "}
-						{stack.previewAs === "admin"
-							? "This stack is hidden from the public."
-							: stack.isLowQuality
-								? "An admin needs to review it before it can go public."
-								: "Add a tool you use from the approved catalog or sync your usage to make it public."}
+							{stack.previewAs === "admin"
+								? "Admin preview"
+								: "Private · In review"}
+						</strong>
 					</p>
 				</div>
 			)}
@@ -257,34 +252,36 @@ export function StackHeader({
 									/>
 								</div>
 							)}
-							<HoverCard
-								mode="wrapper"
-								position="below"
-								width={320}
-								offset={12}
-								maxRotation={5}
-								maxOffset={10}
-								renderContent={() => (
-									<CostBreakdownTooltip
-										tools={stack.tools}
-										bundles={stack.bundles}
-										fixedTotal={stack.fixedTotal}
-										hasUsageComponent={stack.hasUsageComponent}
-										usageTotalNotes={stack.usageTotalNotes}
-									/>
-								)}
-							>
-								<div className="bg-accent-lime px-4 py-4 text-accent-lime-contrast shadow-[4px_4px_0_var(--stroke-strong)] sm:px-5">
-									<p className="font-mono text-3xl font-black leading-none sm:text-4xl">
-										${price.amountText}
-										{stack.hasUsageComponent && "+"}
-									</p>
-									<p className="mt-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.2em]">
-										{price.suffix} ·{" "}
-										{stack.teamSize ? `team ${stack.teamSize}` : "solo"}
-									</p>
-								</div>
-							</HoverCard>
+							{stack.fixedTotal && (
+								<HoverCard
+									mode="wrapper"
+									position="below"
+									width={320}
+									offset={12}
+									maxRotation={5}
+									maxOffset={10}
+									renderContent={() => (
+										<CostBreakdownTooltip
+											tools={stack.tools}
+											bundles={stack.bundles}
+											fixedTotal={stack.fixedTotal}
+											hasUsageComponent={stack.hasUsageComponent}
+											usageTotalNotes={stack.usageTotalNotes}
+										/>
+									)}
+								>
+									<div className="bg-accent-lime px-4 py-4 text-accent-lime-contrast shadow-[4px_4px_0_var(--stroke-strong)] sm:px-5">
+										<p className="font-mono text-3xl font-black leading-none sm:text-4xl">
+											${price.amountText}
+											{stack.hasUsageComponent && "+"}
+										</p>
+										<p className="mt-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.2em]">
+											{price.suffix} ·{" "}
+											{stack.teamSize ? `team ${stack.teamSize}` : "solo"}
+										</p>
+									</div>
+								</HoverCard>
+							)}
 							{reading && (
 								<a
 									href={`#${MEASURED_ANCHOR}`}

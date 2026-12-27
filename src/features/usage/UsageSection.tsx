@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { RelativeTime } from "@/components/RelativeTime";
+import { canSync } from "@/features/measured/canSync";
 import { KICKER, MEASURED_ANCHOR, TITLE } from "@/features/measured/copy";
 import { Section, SectionHeader } from "@/features/stack-view/ui";
 import { api } from "../../../convex/_generated/api";
@@ -15,6 +16,7 @@ import type { StatsRead } from "./stats";
 
 /** Fixed 30-day Stats. Session evidence combines machines; the server selects Git. */
 export function UsageSection({
+	stackToolSlugs,
 	index,
 	slug,
 	isOwner,
@@ -86,7 +88,7 @@ export function UsageSection({
 							</p>
 						)}
 					<StatsBlocks key={slug} usage={usage ?? null} stats={stats ?? null} />
-					{!isOwner && <StatsSyncInvite />}
+					{!isOwner && stackToolSlugs.some(canSync) && <StatsSyncInvite />}
 				</>
 			)}
 		</Section>

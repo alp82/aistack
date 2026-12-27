@@ -1,3 +1,4 @@
+import { unpriced } from "@/lib/pricing";
 import { UserAnchor } from "@/lib/userLink";
 import { useScrollHighlight } from "@/lib/useScrollHighlight";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ export function PriceTag({
 	size?: "sm" | "md" | "lg";
 	onBundleClick?: (bundleSlug: string) => void;
 }) {
+	if (unpriced(tool)) return null;
 	if (tool.priceKind === "sponsored") {
 		return (
 			<span className="inline-block border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-400">

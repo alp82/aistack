@@ -367,3 +367,13 @@ describe("production Discord renderer", () => {
 		expect(broken.size).toBe(0);
 	});
 });
+
+test("no subscription total omits the cost box and keeps consented measured usage", () => {
+	const p = payload("cost");
+	p.subject.subscriptions.monthlyUSD = null;
+	const svg = discordStatsSvg(p).svg;
+	expect(svg).not.toContain("MONTHLY SUBSCRIPTIONS");
+	expect(svg).toContain("MEASURED USAGE");
+	p.subject.publishCost = false;
+	expect(discordStatsSvg(p).svg).not.toContain("MEASURED USAGE");
+});

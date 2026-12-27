@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -10,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth-client", () => ({
 	authClient: {
+		getSession: vi.fn().mockResolvedValue({ data: null, error: null }),
 		getLastUsedLoginMethod: mocks.getLastUsedLoginMethod,
 		signIn: {
 			email: vi.fn(),
@@ -65,4 +73,29 @@ test.each([
 
 	const github = screen.getByRole("button", { name: /continue with github/i });
 	expect(within(github).getByText("last used")).toBeInTheDocument();
+});
+
+test("only submitting the matching sign-in issues the stack return link", async () => {
+	const { authClient } = await import("@/lib/auth-client");
+	const { signInReturn, pending, handoff } = await import(
+		"@/features/stack-editor/firstStackIntent"
+	);
+	const { AuthForm } = await import("@/components/AuthForm");
+	localStorage.setItem(
+		pending,
+		JSON.stringify({ attempt: "guest", startedAt: Date.now() }),
+	);
+	expect(await signInReturn("another")).toBe("/stacks/new");
+	render(<AuthForm callbackURL={() => signInReturn("guest")} />);
+	expect(handoff()?.finish).toBeUndefined();
+	fireEvent.click(
+		screen.getByRole("button", { name: /continue with github/i }),
+	);
+	await waitFor(() => expect(handoff()?.finish).toBeTruthy());
+	expect(handoff()?.previousSessionId).toBeNull();
+	expect(handoff()?.finish).not.toBe("guest");
+	expect(authClient.signIn.social).toHaveBeenCalledWith({
+		provider: "github",
+		callbackURL: `/stacks/new?finish=${handoff()?.finish}`,
+	});
 });

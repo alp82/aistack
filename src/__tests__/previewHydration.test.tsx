@@ -48,7 +48,9 @@ vi.mock("@/features/stack-view/sections", () => ({
 	GuideSection: () => null,
 	ToolsSection: () => null,
 }));
-vi.mock("@/features/usage/UsageSection", () => ({ UsageSection: () => null }));
+vi.mock("@/features/usage/UsageSection", () => ({
+	UsageSection: () => <div>Usage section</div>,
+}));
 vi.mock("@/features/usage/NotMeasured", () => ({ OwnerSyncBar: () => null }));
 vi.mock("@/features/stack-view/StackHeader", () => ({
 	StackHeader: ({ stack }: { stack: { name: string } }) => (
@@ -189,3 +191,21 @@ it("switches from a mixed profile to its public cards on sign-out", () => {
 	expect(screen.getByText("Public desk")).toBeInTheDocument();
 	expect(screen.queryByText(stack.name)).toBeNull();
 });
+
+it.each(["cursor", "claude-code", "chatgpt"])(
+	"shows usage on unsynced %s only for adapters",
+	(slug) => {
+		const Page = stackRoute.options.component as ComponentType;
+		state.auth = { isLoading: false, isAuthenticated: true };
+		state.loaded = state.live = {
+			...stack,
+			tools: [
+				{ slug, name: slug, price: { pricingType: "fixed" }, categories: [] },
+			],
+		};
+		render(<Page />);
+		expect(Boolean(screen.queryByText("Usage section"))).toBe(
+			slug !== "chatgpt",
+		);
+	},
+);

@@ -31,11 +31,13 @@ import { STACK_WIDTH } from "./ui";
  * anything.
  */
 export function OwnerToolsDrawer({
+	syncable = true,
 	stackId,
 	stackSlug,
 	isOwner,
 	receivedAt,
 }: {
+	syncable?: boolean;
 	stackId: Id<"stacks">;
 	stackSlug: string;
 	isOwner: boolean;
@@ -85,12 +87,14 @@ export function OwnerToolsDrawer({
 					/>
 				</summary>
 				<div className="mt-3 divide-y divide-stroke-subtle border-t border-stroke-subtle">
-					<AutoSyncBox
-						stackId={stackId}
-						isOwner
-						staleSince={staleSince}
-						variant="compact"
-					/>
+					{syncable && (
+						<AutoSyncBox
+							stackId={stackId}
+							isOwner
+							staleSince={staleSince}
+							variant="compact"
+						/>
+					)}
 					{changes !== undefined && (
 						<ChangesBannerView
 							data={changes}

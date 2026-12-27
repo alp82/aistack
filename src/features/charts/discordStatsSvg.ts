@@ -708,16 +708,20 @@ export function discordStatsSvg(
 				),
 			);
 		} else if (command === "cost") {
-			add(
-				meter(
-					y,
-					"dollar",
-					"MONTHLY SUBSCRIPTIONS",
-					a.subscriptions.monthlyUSD,
-					b.subscriptions.monthlyUSD,
-					money,
-				),
-			);
+			if (
+				a.subscriptions.monthlyUSD !== null &&
+				b.subscriptions.monthlyUSD !== null
+			)
+				add(
+					meter(
+						y,
+						"dollar",
+						"MONTHLY SUBSCRIPTIONS",
+						a.subscriptions.monthlyUSD,
+						b.subscriptions.monthlyUSD,
+						money,
+					),
+				);
 			// The measured figure is what the range buttons move; subscriptions are monthly.
 			if (a.publishCost && b.publishCost)
 				add(meter(y, "coins", "MEASURED USAGE", costOf(a), costOf(b), money));
@@ -815,34 +819,41 @@ export function discordStatsSvg(
 			);
 		} else if (command === "cost") {
 			const measured = costOf(a);
-			add(
-				hero(
-					y,
-					"dollar",
-					"MONTHLY SUBSCRIPTIONS",
-					money(a.subscriptions.monthlyUSD),
-					"/mo",
-					null,
-					measured == null ? undefined : ["measured usage", money(measured)],
-				),
-			);
+			const monthly = a.subscriptions.monthlyUSD;
+			if (monthly != null) {
+				add(
+					hero(
+						y,
+						"dollar",
+						"MONTHLY SUBSCRIPTIONS",
+						money(monthly),
+						"/mo",
+						null,
+						measured == null ? undefined : ["measured usage", money(measured)],
+					),
+				);
+			} else if (measured != null) {
+				add(hero(y, "dollar", "MEASURED USAGE", money(measured), null, null));
+			}
 			const list = subRows(a, full);
-			const max = Math.max(1, ...list.map((s) => s.value));
-			add(
-				rows(
-					y,
-					icons,
-					"dollar",
-					full ? "ALL SUBSCRIPTIONS" : "SUBSCRIPTIONS",
-					list.map((m) => ({
-						name: m.name,
-						icon: m.icon,
-						value: m.value,
-						right: m.state === "paid" ? money(m.value) : m.state,
-					})),
-					max,
-				),
-			);
+			if (list.length) {
+				const max = Math.max(1, ...list.map((s) => s.value));
+				add(
+					rows(
+						y,
+						icons,
+						"dollar",
+						full ? "ALL SUBSCRIPTIONS" : "SUBSCRIPTIONS",
+						list.map((m) => ({
+							name: m.name,
+							icon: m.icon,
+							value: m.value,
+							right: m.state === "paid" ? money(m.value) : m.state,
+						})),
+						max,
+					),
+				);
+			}
 		} else {
 			svg += title(y, "gauge", "CONTEXT PER CALL · MEDIAN");
 			y += 30;

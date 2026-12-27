@@ -39,7 +39,7 @@ const GitHubIcon = () => (
 
 interface AuthFormProps {
 	/** Where to redirect after successful auth */
-	callbackURL: string;
+	callbackURL: string | (() => Promise<string>);
 	/** Whether to default to sign-up mode */
 	defaultIsSignUp?: boolean;
 	/** Custom submit button label for sign-up mode (e.g. "Create Account & Publish") */
@@ -82,8 +82,11 @@ export function AuthForm({
 		setLoading(true);
 
 		try {
+			const destination =
+				typeof callbackURL === "function" ? await callbackURL() : callbackURL;
 			if (isSignUp) {
 				const result = await authClient.signUp.email({
+					callbackURL: destination,
 					email,
 					password,
 					name,
@@ -91,9 +94,7 @@ export function AuthForm({
 				if (result.error) {
 					setError(result.error.message || "Sign up failed");
 				} else {
-					setInfo(
-						"Account created! Please check your email to verify your address.",
-					);
+					setInfo("Check your inbox");
 				}
 			} else {
 				const result = await authClient.signIn.email({
@@ -104,7 +105,9 @@ export function AuthForm({
 					setError(result.error.message || "Sign in failed");
 				} else {
 					await queryClient.invalidateQueries({ queryKey: ["auth-token"] });
-					navigate({ to: callbackURL });
+					if (typeof callbackURL === "function")
+						navigate({ href: destination });
+					else navigate({ to: destination });
 				}
 			}
 		} catch (err) {
@@ -120,7 +123,8 @@ export function AuthForm({
 		try {
 			await authClient.signIn.social({
 				provider,
-				callbackURL,
+				callbackURL:
+					typeof callbackURL === "function" ? await callbackURL() : callbackURL,
 			});
 		} catch (err) {
 			setError(

@@ -65,11 +65,13 @@ function StackCardBody({ stack }: { stack: ProfileStackCard }) {
 					{stack.toolCount}T · {stack.modelCount}M · ▲{stack.upvoteCount} ·{" "}
 					{formatUpdatedAt(stack.updatedAt)}
 				</span>
-				<span className="text-lg font-black text-fg-primary">
-					${price.amountText}
-					{stack.hasUsageComponent && "+"}
-					<span className="text-[10px] text-fg-muted">/mo</span>
-				</span>
+				{stack.fixedTotal && (
+					<span className="text-lg font-black text-fg-primary">
+						${price.amountText}
+						{stack.hasUsageComponent && "+"}
+						<span className="text-[10px] text-fg-muted">/mo</span>
+					</span>
+				)}
 			</div>
 		</>
 	);
