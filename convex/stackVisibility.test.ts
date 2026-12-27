@@ -98,7 +98,9 @@ test.each(['anonymous', 'other user'])('a hidden stack is absent to %s', async v
   for (const privileged of [owner, admin]) {
     expect(await privileged.query(api.stacks.getBySlug, { slug })).toMatchObject({ previewAs: privileged === owner ? 'owner' : 'admin', name: input.name })
     expect(await privileged.query(api.projects.listByStack, { stackId })).toHaveLength(1)
-    expect(await privileged.query(api.creators.getByHandle, { handle: 'writer' })).toMatchObject({ hasIndexableStack: false })
+    expect(await privileged.query(api.creators.getByHandle, { handle: 'writer' })).toMatchObject({
+      hasIndexableStack: false, previewAs: privileged === owner ? 'owner' : 'admin',
+    })
   }
   expect(await read.query(api.admin.getHiddenStacks)).toBeNull()
   expect(await read.query(api.stacks.getBySlug, { slug })).toBeNull()

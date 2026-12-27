@@ -39,6 +39,7 @@ import { OwnerSyncBar } from "@/features/usage/NotMeasured";
 import { UsageSection } from "@/features/usage/UsageSection";
 import { formatPricingSummary } from "@/lib/pricing";
 import { SITE_URL, seoMeta } from "@/lib/seo";
+import { usePreviewResult } from "@/lib/usePreviewResult";
 import { useRecordView } from "@/lib/useRecordView";
 import { FollowUserLinks } from "@/lib/userLink";
 import { api } from "../../convex/_generated/api";
@@ -198,7 +199,7 @@ export const Route = createFileRoute("/stacks/$slug")({
 function StackDetailsPage() {
 	const { slug } = Route.useParams();
 	const navigate = useNavigate();
-	const { isAuthenticated } = useConvexAuth();
+	const auth = useConvexAuth();
 	// Falls back to the loader snapshot (same pattern as the landing page):
 	// the live query returns undefined until the Convex WebSocket delivers,
 	// and a wedged connection must show the SSR'd stack, not a loading state.
@@ -208,7 +209,7 @@ function StackDetailsPage() {
 		stats: loadedStats,
 	} = Route.useLoaderData();
 	const liveStack = useQuery(api.stacks.getBySlug, { slug });
-	const stack = liveStack === undefined ? loadedStack : liveStack;
+	const stack = usePreviewResult(loadedStack, liveStack, auth);
 	// Deduped daily visitors (#78). Counted on MOUNT and keyed by document id, so
 	// a slug rename keeps the page's history.
 	useRecordView("stack", stack?.previewAs ? undefined : stack?._id);
@@ -276,7 +277,7 @@ function StackDetailsPage() {
 
 	const handleUpvote = async () => {
 		if (!stack) return;
-		if (!isAuthenticated) {
+		if (!auth.isAuthenticated) {
 			navigate({ to: "/signin", search: { redirect: `/stacks/${slug}` } });
 			return;
 		}
@@ -295,7 +296,7 @@ function StackDetailsPage() {
 
 	const handleReport = async () => {
 		if (!stack) return;
-		if (!isAuthenticated) {
+		if (!auth.isAuthenticated) {
 			navigate({ to: "/signin", search: { redirect: `/stacks/${slug}` } });
 			return;
 		}

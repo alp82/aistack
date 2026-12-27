@@ -1,10 +1,11 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { ProfileEfficiencyPreview } from "@/features/efficiency/TokenEfficiency";
 import { ProfilePage } from "@/features/profile/ProfilePage";
 import { OwnerViewsPanel } from "@/features/view-analytics/OwnerViewsPanel";
 import { seoMeta } from "@/lib/seo";
+import { usePreviewResult } from "@/lib/usePreviewResult";
 import { useRecordView } from "@/lib/useRecordView";
 import { FollowUserLinks } from "@/lib/userLink";
 import { api } from "../../convex/_generated/api";
@@ -57,7 +58,7 @@ function CreatorProfileRoute() {
 	const handle = creator.slice(1);
 	const { data: loaded } = Route.useLoaderData();
 	const live = useQuery(api.creators.getByHandle, { handle });
-	const data = live === undefined && loaded === null ? null : live;
+	const data = usePreviewResult(loaded, live, useConvexAuth());
 	// Client-only owner query - never part of the SSR payload, so the shared
 	// cache can't seed with an owner view.
 	const ownProfile = useQuery(api.creators.getOwnProfileView, { handle });

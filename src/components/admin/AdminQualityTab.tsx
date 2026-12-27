@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { Check, Flag, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
@@ -8,8 +9,16 @@ import {
 	unmarkLowQuality,
 } from "./optimisticUpdates";
 
+// The web app can deploy before this query exists. useQueries returns a
+// subscription error as a value so the other moderation queues stay usable.
+const hiddenQuery = { hidden: { query: api.admin.getHiddenStacks, args: {} } };
+
 export function AdminQualityTab() {
-	const hiddenStacks = useQuery(api.admin.getHiddenStacks);
+	const hidden:
+		| FunctionReturnType<typeof api.admin.getHiddenStacks>
+		| undefined
+		| Error = useQueries(hiddenQuery).hidden;
+	const hiddenStacks = hidden instanceof Error ? undefined : hidden;
 	const approveStack = useMutation(api.admin.approveStack);
 	const flaggedStacks = useQuery(api.admin.getFlaggedStacks);
 	const lowQualityStacks = useQuery(api.admin.getLowQualityStacks);
@@ -48,6 +57,11 @@ export function AdminQualityTab() {
 				<h2 className="mb-6 text-2xl font-bold text-fg-primary">
 					Hidden stacks
 				</h2>
+				{hidden instanceof Error && (
+					<output className="font-mono text-sm text-fg-muted">
+						Hidden stacks are temporarily unavailable.
+					</output>
+				)}
 				{hiddenStacks?.length === 0 && (
 					<p className="font-mono text-sm text-fg-muted">
 						No hidden stacks awaiting review

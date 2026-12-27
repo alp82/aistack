@@ -235,6 +235,7 @@ export const getByHandle = query({
   args: { handle: v.string() },
   returns: v.union(
     v.object({
+      previewAs: v.optional(v.union(v.literal('owner'), v.literal('admin'))),
       followUserLinks: v.boolean(),
       profile: v.object({
         _id: v.id('creators'),
@@ -270,6 +271,7 @@ export const getByHandle = query({
     const stacks = await Promise.all(ordered.map((s) => toStackCard(ctx, s)))
 
     return {
+      previewAs: preview || undefined,
       followUserLinks: await followUserLinks(ctx, visible),
       profile: {
         _id: creator._id,
