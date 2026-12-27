@@ -8,16 +8,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { sweep } from "./moderation-sweep";
+import { childEnvironment, sweep } from "./moderation-sweep";
 
 let dir: string;
 let file: string;
+const exitCode = process.exitCode;
 beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "sweep-"));
 	file = join(dir, "ids.json");
 	vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => {
+	process.exitCode = exitCode;
 	vi.restoreAllMocks();
 	rmSync(dir, { recursive: true, force: true });
 });
@@ -100,7 +102,15 @@ test("completed batches remain undoable on interruption", () => {
 	expect(report.complete).toBe(false);
 	expect(report.pending).toEqual({ table: "tools", ids: ["t"] });
 	const run = vi.fn(fake);
-	sweep(["undo", path, "--yes"], run, dir);
+	const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const undoPath = sweep(["undo", path, "--yes"], run, dir);
+	expect(warning).toHaveBeenCalledWith(
+		expect.stringContaining("In-flight tools ids: t."),
+	);
+	expect(process.exitCode).toBe(1);
+	expect(JSON.parse(readFileSync(undoPath, "utf8")).stacks[0].status).toBe(
+		"changed",
+	);
 	expect(run).toHaveBeenCalledExactlyOnceWith("moderation:undo", {
 		table: "stacks",
 		results: report.stacks,
@@ -133,4 +143,50 @@ test("continues from the exact prefix returned for large documents", () => {
 			(r: { id: string }) => r.id,
 		),
 	).toEqual(stacks);
+});
+
+test.each([
+	{ complete: false, pending: null, detail: "No in-flight ids were recorded" },
+	{
+		complete: true,
+		pending: { table: "stacks", ids: ["abc", "def"] },
+		detail: "abc, def",
+	},
+])(
+	"undo signals an interrupted journal even without confirmed changes ($complete)",
+	({ complete, pending, detail }) => {
+		writeFileSync(
+			file,
+			JSON.stringify({
+				command: "sweep",
+				apply: true,
+				complete,
+				pending,
+				stacks: [],
+				tools: [],
+			}),
+		);
+		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const run = vi.fn(fake);
+		sweep(["undo", file, "--yes"], run, dir);
+		expect(run).not.toHaveBeenCalled();
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining(detail));
+		expect(warning).toHaveBeenCalledWith(
+			expect.stringContaining(
+				"may have been written and are excluded from undo",
+			),
+		);
+		expect(process.exitCode).toBe(1);
+	},
+);
+test("child disables forced colour without changing the parent", () => {
+	vi.stubEnv("FORCE_COLOR", "1");
+	try {
+		const env = childEnvironment();
+		expect(env.FORCE_COLOR).toBeUndefined();
+		expect(env.NO_COLOR).toBe("1");
+		expect(process.env.FORCE_COLOR).toBe("1");
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });

@@ -71,7 +71,7 @@ async function change(
 
 // Large documents can exhaust the read budget before 25 ids. Process a
 // prefix in that case. The caller advances by the returned length. Leave
-// room for the usage scan and the final point reads of up to 1 MiB each.
+// room for the final point reads of up to 1 MiB each.
 const TARGET_BYTES = 4_000_000;
 
 function checkBatch(items: unknown[]) {
@@ -119,16 +119,23 @@ export const markStacks = internalMutation({
 // There is no reverse index on the embedded subscriptions. Read the unmarked
 // range once per transaction, including absent flags. Fail closed at either
 // budget, even if none of the rows seen so far mentions a candidate.
-async function usedTools(ctx: MutationCtx, previewMarks: Set<string>) {
+// One shared threshold leaves room for the last scan row and at least one
+// tool read, even when an incomplete scan must report a refusal.
+const TOOL_READ_BYTES = 5_500_000;
+async function usedTools(
+	ctx: MutationCtx,
+	previewMarks: Set<string>,
+	budget: { bytes: number },
+) {
 	const used = new Set<string>();
 	const bundles = new Set<string>();
 	let count = 0;
-	let bytes = 0;
+
 	for await (const stack of ctx.db
 		.query("stacks")
 		.withIndex("by_isLowQuality", (q) => q.lt("isLowQuality", true))) {
-		bytes += getConvexSize(stack);
-		if (++count > 4000 || bytes > 6_000_000) return null;
+		budget.bytes += getConvexSize(stack);
+		if (++count > 4000 || budget.bytes >= TOOL_READ_BYTES) return null;
 		if (previewMarks.has(stack._id)) continue;
 		for (const sub of stack.toolSubscriptions) used.add(sub.toolSlug);
 		for (const sub of stack.bundleSubscriptions ?? [])
@@ -141,8 +148,8 @@ async function usedTools(ctx: MutationCtx, previewMarks: Set<string>) {
 			.withIndex("by_slug", (q) => q.eq("slug", slug))
 			.first();
 		if (!bundle) continue;
-		bytes += getConvexSize(bundle);
-		if (bytes > 6_000_000) return null;
+		budget.bytes += getConvexSize(bundle);
+		if (budget.bytes >= TOOL_READ_BYTES) return null;
 		for (const tool of bundle.toolSlugs) used.add(tool);
 	}
 	return used;
@@ -160,14 +167,15 @@ export const rejectTools = internalMutation({
 		checkBatch(ids);
 		if (apply && previewMarks)
 			throw new Error("Preview exclusions cannot be applied");
-		const used = await usedTools(ctx, new Set(previewMarks));
+		const budget = { bytes: 0 };
+		const used = await usedTools(ctx, new Set(previewMarks), budget);
 		const rows: Result[] = [];
-		let bytes = 0;
+
 		for (const id of new Set(ids)) {
-			if (bytes >= TARGET_BYTES) break;
+			if (rows.length && budget.bytes >= TOOL_READ_BYTES) break;
 			const key = ctx.db.normalizeId("tools", id);
 			const tool = key && (await ctx.db.get(key));
-			if (tool) bytes += getConvexSize(tool);
+			if (tool) budget.bytes += getConvexSize(tool);
 			if (!tool) rows.push(skip(id, "missing"));
 			else if (tool.reviewStatus === "rejected")
 				rows.push(skip(id, "already-rejected", tool));

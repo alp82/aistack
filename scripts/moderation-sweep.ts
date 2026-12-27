@@ -42,16 +42,27 @@ const rows = z.array(row);
 const journal = z.object({
 	command: z.literal("sweep"),
 	apply: z.literal(true),
+	complete: z.boolean(),
+	pending: z
+		.object({ table: z.enum(["stacks", "tools"]), ids: z.array(z.string()) })
+		.nullish(),
 	stacks: rows,
 	tools: rows,
 });
 type Row = z.infer<typeof row>;
 type Run = (fn: string, args: Record<string, unknown>) => unknown;
 
+export function childEnvironment(): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+	delete env.FORCE_COLOR;
+	return env;
+}
+
 const onProd: Run = (fn, args) => {
 	const wrapper = fileURLToPath(new URL("./convex-prod.sh", import.meta.url));
 	const result = spawnSync(wrapper, ["run", fn, JSON.stringify(args)], {
 		encoding: "utf8",
+		env: childEnvironment(),
 	});
 	if (result.stderr) process.stderr.write(result.stderr);
 	if (result.error) throw result.error;
@@ -110,6 +121,17 @@ export function sweep(
 	}
 	save();
 	console.log("Result file", path);
+	const interrupted =
+		source && (!source.complete || source.pending?.ids.length);
+	if (interrupted) {
+		const pending = source.pending;
+		const detail = pending?.ids.length
+			? `In-flight ${pending.table} ids: ${pending.ids.join(", ")}.`
+			: "No in-flight ids were recorded.";
+		console.warn(
+			`WARNING: Interrupted sweep. Undo covers only confirmed rows. Up to 25 in-flight ids may have been written and are excluded from undo. ${detail} Check the original run manually.`,
+		);
+	}
 	const previewMarks: string[] = [];
 	const order = source
 		? (["tools", "stacks"] as const)
@@ -172,6 +194,7 @@ export function sweep(
 	}
 	report.complete = true;
 	save();
+	if (interrupted) process.exitCode = 1;
 	return path;
 }
 

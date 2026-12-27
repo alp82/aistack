@@ -360,3 +360,53 @@ test("undo rejects modified previous values, dry runs and duplicate undo", async
 	await t.mutation(undo, undoArgs);
 	expect((await t.mutation(undo, undoArgs))[0].reason).toBe("changed-since");
 });
+
+test("tool reads spend the remaining stack scan budget and resume at the next id", async () => {
+	const { t, absent } = await fixture();
+	const ids = await t.run(async ({ db }) => {
+		const stack = await db.get(absent);
+		if (!stack) throw new Error("Missing fixture");
+		const large = "x".repeat(900_000);
+		for (let i = 0; i < 5; i++) {
+			await db.insert("stacks", {
+				creatorId: stack.creatorId,
+				slug: String(i),
+				shortId: String(i),
+				name: "large",
+				oneLiner: "test",
+				description: large,
+				toolSubscriptions: [],
+				hasUsageComponent: false,
+				createdAt: 1,
+				updatedAt: 2,
+			});
+		}
+		const ids = [];
+		for (let i = 0; i < 4; i++) {
+			ids.push(
+				await db.insert("tools", {
+					name: large,
+					slug: String(i),
+					shortId: String(i),
+					categories: [],
+					tiers: [],
+					reviewStatus: "pending",
+					createdAt: 1,
+					updatedAt: 2,
+				}),
+			);
+		}
+		return ids;
+	});
+	const first = await t.mutation(rejectTools, {
+		ids,
+		expectedStatus: "pending",
+	});
+	expect(first.map((r) => r.id)).toEqual(ids.slice(0, 2));
+	expect(first.map((r) => r.status)).toEqual(["would-change", "would-change"]);
+	const next = await t.mutation(rejectTools, {
+		ids: ids.slice(first.length),
+		expectedStatus: "pending",
+	});
+	expect(next.map((r) => r.id)).toEqual(ids.slice(2));
+});
