@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -22,6 +23,7 @@ vi.mock("@/lib/useMediaQuery", () => ({
 }));
 
 import { ResourceBrowser } from "./ResourceBrowser";
+import { ResourceBrowserDialog } from "./ResourceBrowserDialog";
 
 const stackId = "stack_1" as unknown as Id<"stacks">;
 
@@ -108,6 +110,53 @@ describe("ResourceBrowser", () => {
 		) as HTMLTextAreaElement;
 		expect(textareaAfter.value).toBe("draft");
 	});
+
+	it.each(["textarea", "file button", "Cancel button"])(
+		"Escape on the %s keeps Files open and preserves the draft",
+		(focus) => {
+			mockState.context = twoResourceContext;
+			function Files() {
+				const [open, setOpen] = useState(true);
+				return open ? (
+					<ResourceBrowserDialog
+						open
+						onClose={() => setOpen(false)}
+						target={{ kind: "stack", id: stackId }}
+						initialSelection={{
+							stableKey: "claude-code:rule:CLAUDE.md",
+							fileName: "CLAUDE.md",
+						}}
+					/>
+				) : null;
+			}
+			render(<Files />);
+			const textarea = screen.getByLabelText(/Content of CLAUDE\.md/i);
+			textarea.focus();
+			fireEvent.change(textarea, { target: { value: "draft" } });
+			let target = textarea;
+			if (focus !== "textarea") {
+				const file = screen.getByRole("button", { name: "rules.mdc" });
+				file.focus();
+				fireEvent.click(file);
+				expect(screen.getAllByRole("dialog")).toHaveLength(2);
+				target = file;
+				if (focus === "Cancel button") {
+					target = screen.getByRole("button", { name: /cancel/i });
+					target.focus();
+				}
+			}
+			expect(target).toHaveFocus();
+			fireEvent.keyDown(target, { key: "Escape" });
+			if (focus !== "textarea") {
+				fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+			}
+			expect(screen.getByRole("dialog")).toHaveAccessibleName("Files");
+			expect(screen.getByLabelText(/Content of CLAUDE\.md/i)).toHaveValue(
+				"draft",
+			);
+			expect(mockState.mutation).not.toHaveBeenCalled();
+		},
+	);
 
 	it("ConfirmSwitchDialog: Discard drops the draft and switches to the new file", () => {
 		mockState.context = { ...twoResourceContext };

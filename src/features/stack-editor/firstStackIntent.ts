@@ -7,7 +7,6 @@ type Intent = {
 	previousSessionId?: string | null;
 	finish?: string;
 	creatorId?: string;
-	count?: number;
 	slug?: string;
 };
 

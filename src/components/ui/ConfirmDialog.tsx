@@ -1,4 +1,5 @@
 import { AlertTriangle } from "lucide-react";
+import { useEffect } from "react";
 import { Button } from "./button";
 import { Dialog } from "./Dialog";
 
@@ -11,6 +12,7 @@ interface ConfirmDialogProps {
 	confirmLabel?: string;
 	cancelLabel?: string;
 	loading?: boolean;
+	closeOnEscape?: boolean;
 	variant?: "danger" | "default";
 }
 
@@ -23,10 +25,26 @@ export function ConfirmDialog({
 	confirmLabel = "Confirm",
 	cancelLabel = "Cancel",
 	loading = false,
+	closeOnEscape = false,
 	variant = "default",
 }: ConfirmDialogProps) {
+	useEffect(() => {
+		if (!open || !closeOnEscape || loading) return;
+		function handleEscape(event: KeyboardEvent) {
+			if (event.key === "Escape") onClose();
+		}
+		document.addEventListener("keydown", handleEscape);
+		return () => document.removeEventListener("keydown", handleEscape);
+	}, [open, closeOnEscape, loading, onClose]);
+
 	return (
-		<Dialog open={open} onClose={onClose} size="sm">
+		<Dialog
+			open={open}
+			onClose={onClose}
+			size="sm"
+			ariaLabel={title}
+			scrollable
+		>
 			<div className="flex items-start gap-4">
 				{variant === "danger" && (
 					<div className="flex size-10 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10">
@@ -37,10 +55,12 @@ export function ConfirmDialog({
 					<h3 className="font-mono text-base font-bold text-fg-primary">
 						{title}
 					</h3>
-					<p className="mt-2 text-sm text-fg-secondary">{description}</p>
+					<p className="mt-2 break-words text-sm text-fg-secondary">
+						{description}
+					</p>
 				</div>
 			</div>
-			<div className="mt-6 flex gap-3 justify-end">
+			<div className="mt-6 flex flex-wrap gap-3 justify-end">
 				<Button
 					type="button"
 					variant="outline"

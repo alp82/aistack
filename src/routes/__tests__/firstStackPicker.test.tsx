@@ -137,6 +137,9 @@ it.each([5, -5])(
 		vi.spyOn(Date, "now").mockReturnValue(Date.now() + minutes * 60_000);
 		await restore();
 		await waitFor(() => expect(m.create).toHaveBeenCalledOnce());
+		expect(m.create).toHaveBeenCalledWith(
+			expect.objectContaining({ attemptId: "start" }),
+		);
 	},
 );
 it("requires a tap when the session was already signed in even on a slow clock", async () => {
