@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -111,6 +112,38 @@ describe("StackEditor always-public controls", () => {
 			expect(remove).toHaveBeenCalledWith({ stackId: "stack_test" }),
 		);
 		expect(remove).toHaveBeenCalledOnce();
+	});
+
+	it("Escape cancels stack deletion only before the request starts", async () => {
+		const remove = await setupUpdateSpy();
+		let finish!: () => void;
+		const pending = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		remove.mockReturnValueOnce(pending);
+		render(
+			<StackEditor mode="edit" actor={ACTOR} initialValue={INITIAL_VALUE} />,
+		);
+		const button = screen.getByRole("button", { name: /delete stack/i });
+		button.focus();
+		fireEvent.click(button);
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		fireEvent.keyDown(button, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+
+		fireEvent.click(button);
+		const dialog = screen.getByRole("dialog");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: /delete stack/i }),
+		);
+		expect(
+			within(dialog).getByRole("button", { name: /cancel/i }),
+		).toBeDisabled();
+		fireEvent.keyDown(document.body, { key: "Escape" });
+		expect(dialog).toBeInTheDocument();
+		expect(remove).toHaveBeenCalledOnce();
+		await act(async () => finish());
 	});
 
 	it("saves a stack with no manual tools and sends no published field", async () => {

@@ -1,4 +1,5 @@
 import { AlertTriangle } from "lucide-react";
+import { useEffect } from "react";
 import { Button } from "./button";
 import { Dialog } from "./Dialog";
 
@@ -11,6 +12,7 @@ interface ConfirmDialogProps {
 	confirmLabel?: string;
 	cancelLabel?: string;
 	loading?: boolean;
+	closeOnEscape?: boolean;
 	variant?: "danger" | "default";
 }
 
@@ -23,8 +25,18 @@ export function ConfirmDialog({
 	confirmLabel = "Confirm",
 	cancelLabel = "Cancel",
 	loading = false,
+	closeOnEscape = false,
 	variant = "default",
 }: ConfirmDialogProps) {
+	useEffect(() => {
+		if (!open || !closeOnEscape || loading) return;
+		function handleEscape(event: KeyboardEvent) {
+			if (event.key === "Escape") onClose();
+		}
+		document.addEventListener("keydown", handleEscape);
+		return () => document.removeEventListener("keydown", handleEscape);
+	}, [open, closeOnEscape, loading, onClose]);
+
 	return (
 		<Dialog
 			open={open}

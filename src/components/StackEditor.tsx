@@ -664,6 +664,7 @@ export function StackEditor({
 									</Button>
 									<ConfirmDialog
 										open={confirmDelete}
+										closeOnEscape
 										title="Delete stack?"
 										description={`This permanently deletes “${initialValue.name}”, its synced usage, projects and unshared resources. Linked machines will stop syncing to this stack. You’ll keep your account. This can’t be undone.`}
 										variant="danger"

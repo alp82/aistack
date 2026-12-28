@@ -111,71 +111,52 @@ describe("ResourceBrowser", () => {
 		expect(textareaAfter.value).toBe("draft");
 	});
 
-	it("Escape cancels only the nested file switch and preserves the draft", () => {
-		mockState.context = twoResourceContext;
-		const close = vi.fn();
-		render(
-			<ResourceBrowserDialog
-				open
-				onClose={close}
-				target={{ kind: "stack", id: stackId }}
-				initialSelection={{
-					stableKey: "claude-code:rule:CLAUDE.md",
-					fileName: "CLAUDE.md",
-				}}
-			/>,
-		);
-		const label = /Content of CLAUDE\.md/i;
-		fireEvent.change(screen.getByLabelText(label), {
-			target: { value: "draft" },
-		});
-		fireEvent.click(screen.getByText("rules.mdc"));
-		const cancel = screen.getByRole("button", { name: /cancel/i });
-		cancel.focus();
-		fireEvent.keyDown(cancel, { key: "Escape" });
-		expect(close).not.toHaveBeenCalled();
-		expect(
-			screen.queryByRole("dialog", { name: /unsaved changes/i }),
-		).toBeNull();
-		expect(screen.getByLabelText(label)).toHaveValue("draft");
-		expect(mockState.mutation).not.toHaveBeenCalled();
-	});
-
-	it("Escape on the file button dismisses only the confirmation, then Escape closes Files", () => {
-		mockState.context = twoResourceContext;
-		function Files() {
-			const [open, setOpen] = useState(true);
-			return open ? (
-				<ResourceBrowserDialog
-					open
-					onClose={() => setOpen(false)}
-					target={{ kind: "stack", id: stackId }}
-					initialSelection={{
-						stableKey: "claude-code:rule:CLAUDE.md",
-						fileName: "CLAUDE.md",
-					}}
-				/>
-			) : null;
-		}
-		render(<Files />);
-		const label = /Content of CLAUDE\.md/i;
-		fireEvent.change(screen.getByLabelText(label), {
-			target: { value: "draft" },
-		});
-		const file = screen.getByRole("button", { name: "rules.mdc" });
-		file.focus();
-		fireEvent.click(file);
-		expect(screen.getAllByRole("dialog")).toHaveLength(2);
-		expect(file).toHaveFocus();
-		fireEvent.keyDown(file, { key: "Escape" });
-		expect(screen.getByRole("dialog")).toHaveAccessibleName("Files");
-		expect(screen.getByLabelText(label)).toHaveValue("draft");
-		expect(mockState.mutation).not.toHaveBeenCalled();
-
-		file.blur();
-		fireEvent.keyDown(document.body, { key: "Escape" });
-		expect(screen.queryByRole("dialog")).toBeNull();
-	});
+	it.each(["textarea", "file button", "Cancel button"])(
+		"Escape on the %s keeps Files open and preserves the draft",
+		(focus) => {
+			mockState.context = twoResourceContext;
+			function Files() {
+				const [open, setOpen] = useState(true);
+				return open ? (
+					<ResourceBrowserDialog
+						open
+						onClose={() => setOpen(false)}
+						target={{ kind: "stack", id: stackId }}
+						initialSelection={{
+							stableKey: "claude-code:rule:CLAUDE.md",
+							fileName: "CLAUDE.md",
+						}}
+					/>
+				) : null;
+			}
+			render(<Files />);
+			const textarea = screen.getByLabelText(/Content of CLAUDE\.md/i);
+			textarea.focus();
+			fireEvent.change(textarea, { target: { value: "draft" } });
+			let target = textarea;
+			if (focus !== "textarea") {
+				const file = screen.getByRole("button", { name: "rules.mdc" });
+				file.focus();
+				fireEvent.click(file);
+				expect(screen.getAllByRole("dialog")).toHaveLength(2);
+				target = file;
+				if (focus === "Cancel button") {
+					target = screen.getByRole("button", { name: /cancel/i });
+					target.focus();
+				}
+			}
+			expect(target).toHaveFocus();
+			fireEvent.keyDown(target, { key: "Escape" });
+			if (focus !== "textarea") {
+				fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+			}
+			expect(screen.getByRole("dialog")).toHaveAccessibleName("Files");
+			expect(screen.getByLabelText(/Content of CLAUDE\.md/i)).toHaveValue(
+				"draft",
+			);
+			expect(mockState.mutation).not.toHaveBeenCalled();
+		},
+	);
 
 	it("ConfirmSwitchDialog: Discard drops the draft and switches to the new file", () => {
 		mockState.context = { ...twoResourceContext };

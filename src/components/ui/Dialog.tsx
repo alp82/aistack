@@ -36,24 +36,6 @@ export function Dialog({
 	scrollable = false,
 }: DialogProps) {
 	const titleId = useId();
-	const dialogRef = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
-		if (!open) return;
-		// Body portals share a z-index, so the last modal is on top even
-		// when focus is still on the button that opened it.
-		function handleEscape(event: KeyboardEvent) {
-			if (event.key !== "Escape" || event.repeat) return;
-			const modals = document.querySelectorAll(
-				'[role="dialog"][aria-modal="true"]',
-			);
-			if (modals[modals.length - 1] !== dialogRef.current) return;
-			event.stopImmediatePropagation();
-			onClose();
-		}
-		document.addEventListener("keydown", handleEscape, true);
-		return () => document.removeEventListener("keydown", handleEscape, true);
-	}, [open, onClose]);
-
 	// The dialog portals to body, outside the stack page's `.accent-<key>`
 	// wrapper. A sentinel stays in the tree so the nearest accent class can be
 	// read and carried into the portal (alp82/aistack#298).
@@ -79,15 +61,13 @@ export function Dialog({
 				<div
 					className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${accentClass ?? ""}`}
 				>
-					<button
-						type="button"
-						aria-hidden="true"
-						tabIndex={-1}
+					{/* biome-ignore lint/a11y/noStaticElementInteractions: Keep the backdrop outside the tab order. The Close button handles keyboard dismissal. */}
+					<div
 						className="absolute inset-0 bg-bg-canvas/80 backdrop-blur-md"
 						onClick={onClose}
+						onKeyDown={(e) => e.key === "Escape" && onClose()}
 					/>
 					<div
-						ref={dialogRef}
 						role="dialog"
 						aria-modal="true"
 						aria-label={ariaLabel}
