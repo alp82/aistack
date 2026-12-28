@@ -1,9 +1,12 @@
-import { awaitingReview, isPublicStack, releaseHold } from './lib/stackVisibility'
+import { awaitingReview, awaitingReviewQuery, isPublicStack, releaseHold } from './lib/stackVisibility'
 import { mutation, query, type QueryCtx } from './_generated/server'
 import { v } from 'convex/values'
 import type { Id } from './_generated/dataModel'
 // @ts-ignore - components will be generated after convex dev restarts
 import { components } from './_generated/api'
+import { stripTags } from './lib/feed'
+import { resolveCreatorAvatarUrl } from './lib/avatar'
+import { calculateStackPricing } from './stacks'
 import { isAdmin } from './lib/admin'
 import { clearStackReports } from './lib/stackReports'
 import { assertValidIconUrl } from './lib/iconUrl'
@@ -691,16 +694,54 @@ export const rejectToolEditSuggestion = mutation({
   },
 })
 
+function reviewDescription(html?: string) {
+  if (!html) return undefined
+  try {
+    return stripTags(html)
+  } catch (error) {
+    // Invalid numeric HTML entities in one submission must not break the queue.
+    if (error instanceof RangeError) return html
+    throw error
+  }
+}
+
 export const getHiddenStacks = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdmin(ctx))) return null
-    return (await awaitingReview(ctx)).map((stack) => ({
-      _id: stack._id,
-      slug: `${stack.slug}-${stack.shortId}`,
-      name: stack.name,
-      oneLiner: stack.oneLiner,
-    }))
+    // Enrich one stack at a time and count projects without retaining their content.
+    const cards = []
+    for await (const stack of awaitingReviewQuery(ctx)) {
+      const creator = await ctx.db.get(stack.creatorId)
+      let projectCount = 0
+      for await (const _project of ctx.db.query('projects').withIndex('by_stackId', q => q.eq('stackId', stack._id))) {
+        projectCount++
+      }
+      const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
+      const tools = await Promise.all([...slugs].map(async slug => {
+        const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
+        const icon = tool?.iconStorageId ? await ctx.storage.getUrl(tool.iconStorageId) : null
+        return {
+          slug,
+          name: tool?.name ?? slug,
+          iconUrl: icon ?? tool?.iconUrl,
+          reviewStatus: tool?.reviewStatus,
+        }
+      }))
+      cards.push({
+        _id: stack._id,
+        slug: `${stack.slug}-${stack.shortId}`,
+        name: stack.name,
+        oneLiner: stack.oneLiner,
+        description: reviewDescription(stack.description),
+        creatorName: creator?.name,
+        avatarUrl: creator ? await resolveCreatorAvatarUrl(ctx, creator) : undefined,
+        projectCount,
+        tools,
+        ...await calculateStackPricing(ctx, stack.toolSubscriptions, stack.bundleSubscriptions),
+      })
+    }
+    return cards
   },
 })
 

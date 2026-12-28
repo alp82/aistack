@@ -27,12 +27,15 @@ export async function canReadStack(ctx: QueryCtx, stack: Stack) {
   return !!creator && (await previewRole(ctx, creator)) !== null
 }
 
-export function awaitingReview(ctx: QueryCtx) {
+export function awaitingReviewQuery(ctx: QueryCtx) {
   return ctx.db.query('stacks')
     .withIndex('by_publicationHold', (q) => q.eq('publicationHold', true))
     .filter((q) => q.neq(q.field('isLowQuality'), true))
     .order('desc')
-    .collect()
+}
+
+export function awaitingReview(ctx: QueryCtx) {
+  return awaitingReviewQuery(ctx).collect()
 }
 
 export async function listsApprovedTool(ctx: QueryCtx, subscriptions: { toolSlug: string }[]) {

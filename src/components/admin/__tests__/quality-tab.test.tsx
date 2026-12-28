@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { expect, it, vi } from "vitest";
 import { AdminQualityTab } from "../AdminQualityTab";
@@ -31,4 +31,59 @@ it("keeps the other queues available during a web-first deploy and recovers when
 	expect(screen.queryByRole("status")).toBeNull();
 	expect(screen.getByText("Draft")).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+});
+
+it("expands only long descriptions and keeps submitted URLs as plain text", () => {
+	backend.hidden = [
+		{
+			_id: "one",
+			name: "Notes",
+			slug: "notes-123",
+			oneLiner: "Research",
+			description: `${"Long description ".repeat(20)}https://example.org`,
+			creatorName: "Sam",
+			projectCount: 1,
+			fixedTotal: { amount: 20 },
+			tools: [
+				{ name: "Writer", slug: "writer", reviewStatus: "pending" },
+				{ name: "Chat", slug: "chat", reviewStatus: "rejected" },
+			],
+		},
+		{
+			_id: "two",
+			name: "Draft",
+			slug: "draft-abc",
+			description: "Short text",
+			projectCount: 0,
+			tools: [],
+		},
+	];
+	render(<AdminQualityTab />);
+	for (const text of [
+		"Short text",
+		"pending",
+		"rejected",
+		"1 project",
+		"0 projects",
+		"No tools listed",
+		"Cost unknown",
+		"$20",
+	]) {
+		expect(screen.getByText(text)).toBeInTheDocument();
+	}
+	const toggle = screen.getByRole("button", {
+		name: "Show more",
+		expanded: false,
+	});
+	expect(screen.queryByText(/example.org/)).toBeNull();
+	fireEvent.click(toggle);
+	expect(screen.getByText(/example.org/)).toHaveAttribute(
+		"id",
+		toggle.getAttribute("aria-controls"),
+	);
+	expect(screen.getAllByRole("link")).toHaveLength(2);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Show less", expanded: true }),
+	);
+	expect(screen.queryByText(/example.org/)).toBeNull();
 });

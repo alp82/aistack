@@ -235,3 +235,46 @@ test('guests can check a name without learning pending or rejected status', asyn
     expect(await owner.query(api.tools.checkDraft, draft)).not.toContain('catalog')
   }
 })
+
+test('hidden cards match the stack page price and only expose moderation details to admins', async () => {
+  const { t, owner, admin, creatorId, toolId } = await setup()
+  const avatarUrl = 'https://example.org/avatar.png'
+  const iconUrl = 'https://example.org/tool.png'
+  await t.run(async ctx => {
+    await ctx.db.patch(creatorId, { avatarUrl })
+    await ctx.db.patch(toolId, { iconUrl, websiteUrl: 'https://example.org/spam' })
+  })
+  const stack = await owner.mutation(api.stacks.create, {
+    ...input, description: '<p>More about <a href="https://example.org">this workflow</a></p>',
+    toolSubscriptions: [{
+      ...subscription,
+      price: { pricingType: 'mixed', fixed: { currency: 'USD', amount: 240, period: 'year' } },
+    }],
+  })
+  expect(await t.query(api.admin.getHiddenStacks)).toBeNull()
+  expect(await owner.query(api.admin.getHiddenStacks)).toBeNull()
+  const page = await admin.query(api.stacks.getBySlug, { slug: stack.slug })
+  expect(page?.fixedTotal?.amount).toBe(20)
+  const card = (await admin.query(api.admin.getHiddenStacks))?.[0]
+  expect(card).toMatchObject({
+    slug: stack.slug, creatorName: 'Sam Rivera', avatarUrl, projectCount: 1,
+    description: 'More about this workflow', fixedTotal: page?.fixedTotal,
+    hasUsageComponent: page?.hasUsageComponent,
+  })
+  expect(card?.tools).toEqual([{ name: 'Writer', slug: 'writer', iconUrl, reviewStatus: 'pending' }])
+  await admin.mutation(api.admin.rejectTool, { toolId })
+  expect((await admin.query(api.admin.getHiddenStacks))?.[0].tools[0].reviewStatus).toBe('rejected')
+})
+
+test('hidden cards handle missing catalog rows, plans, pictures and projects', async () => {
+  const { owner, admin } = await setup()
+  await owner.mutation(api.stacks.create, {
+    ...input, projects: [],
+    toolSubscriptions: [{ ...subscription, toolSlug: 'gone', price: { pricingType: 'fixed' } }],
+  })
+  const card = (await admin.query(api.admin.getHiddenStacks))?.[0]
+  expect(card?.tools).toEqual([{ name: 'gone', slug: 'gone' }])
+  expect(card?.projectCount).toBe(0)
+  expect(card?.fixedTotal).toBeUndefined()
+  expect(card?.avatarUrl).toBeUndefined()
+})

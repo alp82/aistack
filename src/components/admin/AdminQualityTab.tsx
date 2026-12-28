@@ -1,7 +1,9 @@
 import { useMutation, useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Check, Flag, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { PriceDisplay } from "@/components/PriceDisplay";
+import { categoryColor, StackIcon } from "@/features/stack-view/ui";
 import { api } from "../../../convex/_generated/api";
 import {
 	dismissFlags,
@@ -12,6 +14,120 @@ import {
 // The web app can deploy before this query exists. useQueries returns a
 // subscription error as a value so the other moderation queues stay usable.
 const hiddenQuery = { hidden: { query: api.admin.getHiddenStacks, args: {} } };
+
+const PREVIEW_LENGTH = 180;
+
+type HiddenStack = NonNullable<
+	FunctionReturnType<typeof api.admin.getHiddenStacks>
+>[number];
+
+function HiddenStackDetails({ stack }: { stack: HiddenStack }) {
+	const [expanded, setExpanded] = useState(false);
+	const descriptionId = useId();
+	const text = [stack.oneLiner, stack.description].filter(Boolean).join("\n");
+	const long = text.length > PREVIEW_LENGTH;
+	const preview = text.slice(0, PREVIEW_LENGTH).replace(/\s+\S*$/, "");
+	const color = categoryColor(undefined);
+	return (
+		<>
+			<div className="flex flex-wrap items-center gap-3">
+				<StackIcon
+					name={stack.creatorName || stack.name}
+					src={stack.avatarUrl}
+					color={color}
+					className="p-0"
+				/>
+				<div className="min-w-0 flex-1">
+					<a
+						href={`/stacks/${stack.slug}`}
+						className="font-mono font-semibold text-fg-primary underline hover:text-accent-lime"
+					>
+						{stack.name}
+					</a>
+					{stack.creatorName && (
+						<p className="font-mono text-xs text-fg-muted">
+							{stack.creatorName}
+						</p>
+					)}
+				</div>
+				{/* Older backends only return the name and one-liner. */}
+				{stack.projectCount != null && (
+					<div className="flex w-full items-center gap-3 font-mono text-xs text-fg-secondary sm:w-auto">
+						{stack.fixedTotal ? (
+							<PriceDisplay
+								size="sm"
+								rounding="floor"
+								className="text-fg-primary"
+								amount={stack.fixedTotal.amount}
+								hasUsageComponent={stack.hasUsageComponent}
+							/>
+						) : (
+							"Cost unknown"
+						)}
+						<span className="border-l border-stroke-subtle pl-3">
+							{stack.projectCount}{" "}
+							{stack.projectCount === 1 ? "project" : "projects"}
+						</span>
+					</div>
+				)}
+			</div>
+			{text && (
+				<p
+					id={descriptionId}
+					className="mt-3 whitespace-pre-line text-sm text-fg-secondary"
+				>
+					{long && !expanded ? `${preview}…` : text}
+				</p>
+			)}
+			{long && (
+				<button
+					type="button"
+					className="mt-1 cursor-pointer font-mono text-xs text-accent-lime hover:underline"
+					aria-expanded={expanded}
+					aria-controls={descriptionId}
+					onClick={() => setExpanded(!expanded)}
+				>
+					{expanded ? "Show less" : "Show more"}
+				</button>
+			)}
+			{stack.tools?.length === 0 && (
+				<p className="mt-3 font-mono text-xs text-fg-muted">No tools listed</p>
+			)}
+			{stack.tools?.length > 0 && (
+				<ul
+					aria-label="Tools"
+					className="mt-3 flex flex-wrap gap-2 font-mono text-xs"
+				>
+					{stack.tools.map((tool) => (
+						<li
+							key={tool.slug}
+							className="inline-flex max-w-full items-center gap-2 border border-stroke-subtle py-1 pr-2 pl-1 text-fg-primary"
+						>
+							<StackIcon
+								name={tool.name}
+								src={tool.iconUrl}
+								color={color}
+								className="size-5 border-0 p-0 text-xs"
+							/>
+							<span className="min-w-0">{tool.name}</span>
+							{tool.reviewStatus && tool.reviewStatus !== "approved" && (
+								<span
+									className={
+										tool.reviewStatus === "pending"
+											? "shrink-0 text-orange-400"
+											: "shrink-0 text-destructive"
+									}
+								>
+									{tool.reviewStatus}
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+		</>
+	);
+}
 
 export function AdminQualityTab() {
 	const hidden:
@@ -70,18 +186,10 @@ export function AdminQualityTab() {
 				{hiddenStacks?.map((stack) => (
 					<div
 						key={stack._id}
-						className="mb-4 flex flex-wrap items-center justify-between gap-4 border-2 border-stroke-subtle bg-bg-panel p-6"
+						className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 					>
-						<div className="min-w-0 break-words">
-							<a
-								href={`/stacks/${stack.slug}`}
-								className="font-mono font-semibold text-fg-primary underline hover:text-accent-lime"
-							>
-								{stack.name}
-							</a>
-							<p className="mt-1 text-sm text-fg-secondary">{stack.oneLiner}</p>
-						</div>
-						<div className="flex flex-wrap gap-3 font-mono text-xs font-semibold">
+						<HiddenStackDetails stack={stack} />
+						<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
 							<button
 								type="button"
 								className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
