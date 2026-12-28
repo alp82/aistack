@@ -281,6 +281,7 @@ export const issueTokenAndDeleteSession = internalMutation({
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId)
     if (!session || session.status !== 'approved') return null
+    if (session.stackId && !(await ctx.db.get(session.stackId))) return null
 
     const replaced = session.replacesTokenId
       ? await ctx.db.get(session.replacesTokenId)

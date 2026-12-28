@@ -40,6 +40,12 @@ export async function clearStackReports(
   for (const flag of flags) {
     await ctx.db.delete(flag._id)
   }
+  // Only an explicit admin unmark of a replacement reverses the retained mark.
+  const stack = await ctx.db.get(stackId)
+  if (stack?.isLowQuality && stack.inheritedQualityMark) {
+    await ctx.db.patch(stack.creatorId, { deletedMarkedStack: undefined })
+    await ctx.db.patch(stackId, { inheritedQualityMark: undefined })
+  }
   await reopenStackReports(ctx, stackId)
   return flags.length
 }

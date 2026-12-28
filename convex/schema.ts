@@ -897,6 +897,8 @@ const TierPricing = v.object({
 
 export default defineSchema({
   creators: defineTable({
+    profileHold: v.optional(v.literal(true)),
+    deletedMarkedStack: v.optional(v.literal(true)),
     name: v.string(),
     slug: v.string(),
     userId: v.optional(v.string()),
@@ -965,6 +967,21 @@ export default defineSchema({
     .index('by_slug', ['slug'])
     .index('by_shortId', ['shortId'])
     .index('by_reviewStatus', ['reviewStatus']),
+
+  // The result id survives deletion to distinguish a late retry from a new stack.
+  stackCreationReceipts: defineTable({
+    creatorId: v.id('creators'),
+    attemptId: v.string(),
+    stackId: v.id('stacks'),
+  }).index('by_creator_attempt', ['creatorId', 'attemptId']),
+
+  pendingStackDeletions: defineTable({
+    stackId: v.id('stacks'),
+    retryAt: v.number(),
+    retries: v.number(),
+  })
+    .index('by_stack', ['stackId'])
+    .index('by_retryAt', ['retryAt']),
 
   stacks: defineTable({
     name: v.string(),
@@ -1065,6 +1082,7 @@ export default defineSchema({
     // one is on-but-never-fired, which is the state an unupgraded CLI leaves.
     lastAutoSyncAt: v.optional(v.number()),
     publicationHold: v.optional(v.literal(true)),
+    inheritedQualityMark: v.optional(v.literal(true)),
     isLowQuality: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1241,6 +1259,7 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
   })
+    .index('by_stack', ['stackId'])
     .index('by_userCode', ['userCode'])
     .index('by_secretId', ['secretId'])
     // Feeds the hourly cleanup cron (#52). `authStart` is unauthenticated and
@@ -1306,6 +1325,7 @@ export default defineSchema({
     expiresAt: v.number(),
     lastUsedAt: v.number(),
   })
+    .index('by_stack', ['stackId'])
     .index('by_tokenHash', ['tokenHash'])
     .index('by_userId', ['userId']),
 
@@ -1725,8 +1745,7 @@ export default defineSchema({
     createdAt: v.number(),
     event: ActivityEvent,
   })
-    // The feed's only query. `by_stack_createdAt` is deliberately NOT built -
-    // nothing on this map reads per-stack activity. Add it when something does.
+    .index('by_stack', ['stackId'])
     .index('by_createdAt', ['createdAt']),
 
   // -------------------------------------------------------------------------

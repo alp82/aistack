@@ -1,3 +1,4 @@
+import { isMissingCliToken } from './cliTokens'
 import { MEASURED_DAY_BATCH_BYTES, SYNC_UPLOAD_PART_BYTES } from '@aistack/workflow-rules'
 import type { Infer } from 'convex/values'
 import type { PublishForTokenArgs } from './measured'
@@ -36,6 +37,10 @@ function jsonResponse(data: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+function invalidTokenResponse() {
+  return jsonResponse({ error: 'Invalid or expired token. Run login again to link this machine to a stack.' }, 401)
 }
 
 /**
@@ -117,9 +122,7 @@ async function validateBearerToken(
     return jsonResponse({ error: 'Missing or invalid Authorization header' }, 401)
   }
   const tokenDoc = await resolveToken(ctx, authHeader.slice(7))
-  if (!tokenDoc) {
-    return jsonResponse({ error: 'Invalid or expired token' }, 401)
-  }
+  if (!tokenDoc) return invalidTokenResponse()
   if (!tokenDoc.scopes.includes(requiredScope)) {
     // 403, not 401: the credential is good and re-authenticating with the same
     // one changes nothing. Naming the scope keeps the message actionable
@@ -423,6 +426,8 @@ export const stackCollect = httpAction(async (ctx, request) => {
     stackId: tokenStackId,
     resources: body.resources.map(stripRetiredResourceFields) as any,
   })
+
+  if (!result) return jsonResponse({ error: 'Linked stack no longer exists. Run login again.' }, 409)
 
   const now = Date.now()
   await ctx.runMutation(internal.cliTokens.refreshToken, {
@@ -744,6 +749,7 @@ export const syncPublish = httpAction(async (ctx, request) => {
       cliVersion: parseCliVersion(body.cliVersion),
     })
   } catch (err) {
+    if (isMissingCliToken(err)) return invalidTokenResponse()
     const message = err instanceof Error ? err.message : String(err)
     // Not-linked, no-longer-authorized and auto-sync-off are all actionable by
     // the user, and all mean "do not retry this payload as-is". The third is
@@ -818,6 +824,7 @@ export const syncManifest = httpAction(async (ctx, request) => {
       cursor = manifest.nextCursor
     }
   } catch (err) {
+    if (isMissingCliToken(err)) return invalidTokenResponse()
     const message = err instanceof Error ? err.message : String(err)
     const status = /not linked|no longer/i.test(message) ? 409 : 400
     return jsonResponse({ error: message }, status)
@@ -882,6 +889,7 @@ export const syncConfig = httpAction(async (ctx, request) => {
   const stackConfig = await ctx.runQuery(internal.measured.getSyncConfigForStack, {
     stackId: tokenDoc.stackId,
   })
+  if (!stackConfig) return jsonResponse(anonymous)
   return jsonResponse({
     ...config,
     publishCost: stackConfig.publishCost,
@@ -937,6 +945,7 @@ export const autoSyncSet = httpAction(async (ctx, request) => {
     })
     return jsonResponse(result)
   } catch (err) {
+    if (isMissingCliToken(err)) return invalidTokenResponse()
     const message = err instanceof Error ? err.message : String(err)
     const status = /not linked|no longer/i.test(message) ? 409 : 400
     return jsonResponse({ error: message }, status)
@@ -946,7 +955,7 @@ export const autoSyncSet = httpAction(async (ctx, request) => {
 export const stackGet = httpAction(async (ctx, request) => {
   const authResult = await validateBearerToken(ctx as any, request, 'collect')
   if (authResult instanceof Response) return authResult
-  const { userId } = authResult
+  const { userId, stackId } = authResult
 
   const creator = await ctx.runQuery(internal.httpCliHelpers.getCreatorByUserId, { userId })
   if (!creator) {
@@ -955,8 +964,10 @@ export const stackGet = httpAction(async (ctx, request) => {
 
   const stack = await ctx.runQuery(internal.httpCliHelpers.getStackWithResourcesByCreator, {
     creatorId: creator._id,
+    stackId,
   })
   if (!stack) {
+    if (stackId) return jsonResponse({ error: 'Linked stack no longer available. Run login again.' }, 409)
     return jsonResponse({ error: 'No stack found. Create a stack on aistack.to first.' }, 404)
   }
 

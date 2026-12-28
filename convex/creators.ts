@@ -265,8 +265,10 @@ export const getByHandle = query({
       .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id))
       .collect()
     const visible = allStacks.filter(isPublicStack)
-    const preview = visible.length < allStacks.length && await previewRole(ctx, creator)
-    if (!preview && allStacks.length && !visible.length) return null
+    const restricted = visible.length < allStacks.length ||
+      (!visible.length && !!(creator.profileHold || creator.deletedMarkedStack))
+    const preview = restricted && await previewRole(ctx, creator)
+    if (!preview && restricted && !visible.length) return null
     const ordered = orderCreatorStacks(preview ? allStacks : visible)
     const stacks = await Promise.all(ordered.map((s) => toStackCard(ctx, s)))
 

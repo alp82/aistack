@@ -42,10 +42,15 @@ function buildFixedTotal(prices: Array<FixedPrice | undefined>) {
   }
 }
 
+export function lookupBundle(ctx: QueryCtx, slug: string) {
+  return ctx.db.query('bundles').withIndex('by_slug', q => q.eq('slug', slug)).first()
+}
+
 export async function calculateStackPricing(
   ctx: QueryCtx,
   toolSubscriptions: ToolSubscriptionLike[],
-  bundleSubscriptions: BundleSubscriptionLike[] = []
+  bundleSubscriptions: BundleSubscriptionLike[] = [],
+  getBundle = (slug: string) => lookupBundle(ctx, slug)
 ) {
   const fixedPrices: Array<FixedPrice | undefined> = []
   let hasUsageComponent = false
@@ -59,11 +64,7 @@ export async function calculateStackPricing(
 
   const bundles = await Promise.all(
     bundleSubscriptions.map((bs) =>
-      ctx.db
-        .query('bundles')
-        .withIndex('by_slug', (q) => q.eq('slug', bs.bundleSlug))
-        .first()
-        .then((bundle) => ({ bs, bundle }))
+      getBundle(bs.bundleSlug).then((bundle) => ({ bs, bundle }))
     )
   )
   for (const { bs, bundle } of bundles) {
@@ -409,6 +410,7 @@ async function insertProjectsForStack(
 
 export const create = mutation({
   args: {
+    attemptId: v.optional(v.string()),
     expectedStackCount: v.optional(v.number()),
     name: v.string(),
     oneLiner: v.string(),
@@ -435,9 +437,20 @@ export const create = mutation({
       .first()
     if (!creator) throw new Error('Creator profile not found. Create one first.')
 
-    // The picker records the stack count before starting. Concurrent callbacks
-    // read the same index range, so Convex retries the loser against the winner.
-    if (args.expectedStackCount !== undefined) {
+    const { attemptId } = args
+    if (attemptId !== undefined) {
+      if (!attemptId || attemptId.length > 128) throw new ConvexError('Invalid creation attempt.')
+      const receipt = await ctx.db.query('stackCreationReceipts')
+        .withIndex('by_creator_attempt', q => q.eq('creatorId', creator._id).eq('attemptId', attemptId)).unique()
+      if (receipt) {
+        const result = await ctx.db.get(receipt.stackId)
+        if (!result || result.creatorId !== creator._id) {
+          throw new ConvexError('This stack was deleted. Start a new stack to save these tools.')
+        }
+        return { _id: result._id, slug: `${result.slug}-${result.shortId}` }
+      }
+    } else if (args.expectedStackCount !== undefined) {
+      // Older open pickers only send the count.
       const owned = await ctx.db.query('stacks')
         .withIndex('by_creatorId', q => q.eq('creatorId', creator._id)).order('desc').collect()
       const latest = owned[0]
@@ -469,7 +482,9 @@ export const create = mutation({
 
     const now = Date.now()
     const id = await ctx.db.insert('stacks', {
-      publicationHold: await listsApprovedTool(ctx, toolSubscriptions) ? undefined : true,
+      inheritedQualityMark: creator.deletedMarkedStack,
+      isLowQuality: creator.deletedMarkedStack,
+      publicationHold: !creator.deletedMarkedStack && await listsApprovedTool(ctx, toolSubscriptions) ? undefined : true,
       name: args.name,
       slug,
       shortId,
@@ -486,6 +501,10 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     })
+
+    if (attemptId !== undefined) {
+      await ctx.db.insert('stackCreationReceipts', { creatorId: creator._id, attemptId, stackId: id })
+    }
 
     await emitActivityEvent(
       ctx,
@@ -1266,6 +1285,8 @@ export const listMeasuredModels = query({
     })
   ),
   handler: async (ctx, args) => {
+    // The editor subscription can refresh before navigation after deletion.
+    if (!(await ctx.db.get(args.stackId))) return []
     const stack = await requireStackOwner(ctx, args.stackId)
     const entries = (await stackModelList(ctx, stack)).filter((e) => e.measured)
     return await Promise.all(

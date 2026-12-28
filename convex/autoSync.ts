@@ -1,3 +1,4 @@
+import { requireCliToken } from './cliTokens'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx } from './_generated/server'
@@ -73,8 +74,7 @@ export const setForToken = internalMutation({
   },
   returns: AutoSyncView,
   handler: async (ctx, args) => {
-    const token = await ctx.db.get(args.tokenId)
-    if (!token) throw new Error('Token not found')
+    const token = await requireCliToken(ctx, args.tokenId)
     if (!token.stackId) {
       throw new Error(
         'This machine is not linked to a stack. Run `npx @use-aistack/cli@latest login` again to pick one.'

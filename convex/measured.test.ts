@@ -1262,7 +1262,7 @@ describe('sync config', () => {
     const { stackId } = await seedStack(t)
     await t.run((ctx) => ctx.db.patch(stackId, { publishCost: false }))
     const config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.publishCost).toBe(false)
+    expect(config?.publishCost).toBe(false)
   })
 
   test('the workflow switch refuses the same way cost does (#213)', async () => {
@@ -1270,10 +1270,10 @@ describe('sync config', () => {
     const { stackId } = await seedStack(t)
     await t.run((ctx) => ctx.db.patch(stackId, { publishWorkflow: false }))
     const config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.publishWorkflow).toBe(false)
+    expect(config?.publishWorkflow).toBe(false)
     // The two switches are independent: refusing the workflow section says
     // nothing about cost, and a stack that turns one off keeps the other.
-    expect(config.publishCost).toBe(true)
+    expect(config?.publishCost).toBe(true)
   })
 })
 
@@ -1298,7 +1298,7 @@ describe('published-name opt-ins', () => {
     let config = await t.query(internal.measured.getSyncConfigForStack, {
       stackId,
     })
-    expect(config.optIns.machines).toEqual(['workstation'])
+    expect(config?.optIns.machines).toEqual(['workstation'])
 
     await as.mutation(api.measured.removePublishedNameOptIns, {
       stackId,
@@ -1306,7 +1306,7 @@ describe('published-name opt-ins', () => {
     })
 
     config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.optIns.machines).toEqual([])
+    expect(config?.optIns.machines).toEqual([])
   })
 
   test('ticked names ride down with the stack half of the sync config', async () => {
@@ -1323,9 +1323,9 @@ describe('published-name opt-ins', () => {
     })
 
     const config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.optIns.skills).toEqual(['alp-river:crossfire'])
-    expect(config.optIns.mcpServers).toEqual(['acme-internal'])
-    expect(config.optIns.subagents).toEqual([])
+    expect(config?.optIns.skills).toEqual(['alp-river:crossfire'])
+    expect(config?.optIns.mcpServers).toEqual(['acme-internal'])
+    expect(config?.optIns.subagents).toEqual([])
   })
 
   test('adding is idempotent, so a second bulk tick writes no duplicates', async () => {
@@ -1372,7 +1372,7 @@ describe('published-name opt-ins', () => {
     expect(again.removed).toBe(0)
 
     const config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.optIns.skills).toEqual(['b'])
+    expect(config?.optIns.skills).toEqual(['b'])
   })
 
   test('a name is addressed by class, so two classes can carry the same string', async () => {
@@ -1390,8 +1390,8 @@ describe('published-name opt-ins', () => {
     })
 
     const config = await t.query(internal.measured.getSyncConfigForStack, { stackId })
-    expect(config.optIns.skills).toEqual([])
-    expect(config.optIns.slashCommands).toEqual(['review'])
+    expect(config?.optIns.skills).toEqual([])
+    expect(config?.optIns.slashCommands).toEqual(['review'])
   })
 
   test('only the owner can tick, list or revoke', async () => {
