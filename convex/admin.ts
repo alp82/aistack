@@ -1,12 +1,12 @@
 import { awaitingReview, awaitingReviewQuery, isPublicStack, releaseHold } from './lib/stackVisibility'
 import { mutation, query, type QueryCtx } from './_generated/server'
-import { v } from 'convex/values'
+import { getDocumentSize, v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 // @ts-ignore - components will be generated after convex dev restarts
 import { components } from './_generated/api'
 import { stripTags } from './lib/feed'
 import { resolveCreatorAvatarUrl } from './lib/avatar'
-import { calculateStackPricing } from './stacks'
+import { calculateStackPricing, lookupBundle } from './stacks'
 import { isAdmin } from './lib/admin'
 import { clearStackReports } from './lib/stackReports'
 import { assertValidIconUrl } from './lib/iconUrl'
@@ -694,57 +694,84 @@ export const rejectToolEditSuggestion = mutation({
   },
 })
 
-function reviewDescription(html?: string) {
-  if (!html) return undefined
-  try {
-    return stripTags(html)
-  } catch (error) {
-    // Invalid numeric HTML entities in one submission must not break the queue.
-    if (error instanceof RangeError) return html
-    throw error
+function summary(stack: Doc<'stacks'>) {
+  return { _id: stack._id, slug: `${stack.slug}-${stack.shortId}`, name: stack.name, oneLiner: stack.oneLiner }
+}
+
+function cached<K, T>(load: (key: K) => Promise<T>) {
+  const values = new Map<K, Promise<T>>()
+  return (key: K) => {
+    const result = values.get(key) ?? load(key)
+    values.set(key, result)
+    return result
   }
 }
 
-async function qualityCard(ctx: QueryCtx, stack: Doc<'stacks'>) {
-  const creator = await ctx.db.get(stack.creatorId)
-  let projectCount = 0
-  for await (const _project of ctx.db.query('projects').withIndex('by_stackId', q => q.eq('stackId', stack._id))) {
-    projectCount++
-  }
-  const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
-  const tools = await Promise.all([...slugs].map(async slug => {
-    const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
-    const icon = tool?.iconStorageId ? await ctx.storage.getUrl(tool.iconStorageId) : null
+function creatorNames(ctx: QueryCtx) {
+  return cached(async (id: Id<'creators'>) => (await ctx.db.get(id))?.name ?? 'Unknown')
+}
+
+function cardLoader(ctx: QueryCtx) {
+  const bundle = cached((slug: string) => lookupBundle(ctx, slug))
+  const creator = cached(async (id: Id<'creators'>) => {
+    const row = await ctx.db.get(id)
     return {
-      slug,
-      name: tool?.name ?? slug,
-      iconUrl: icon ?? tool?.iconUrl,
-      reviewStatus: tool?.reviewStatus,
+      creatorName: row?.name ?? 'Unknown',
+      avatarUrl: row ? await resolveCreatorAvatarUrl(ctx, row) : undefined,
     }
-  }))
-  return {
-    _id: stack._id,
-    slug: `${stack.slug}-${stack.shortId}`,
-    name: stack.name,
-    oneLiner: stack.oneLiner,
-    description: reviewDescription(stack.description),
-    creatorName: creator?.name ?? 'Unknown',
-    avatarUrl: creator ? await resolveCreatorAvatarUrl(ctx, creator) : undefined,
-    projectCount,
-    tools,
-    ...await calculateStackPricing(ctx, stack.toolSubscriptions, stack.bundleSubscriptions),
+  })
+  const tool = cached(async (slug: string) => {
+    const row = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
+    const icon = row?.iconStorageId ? await ctx.storage.getUrl(row.iconStorageId) : null
+    return { slug, name: row?.name ?? slug, iconUrl: icon ?? row?.iconUrl, reviewStatus: row?.reviewStatus }
+  })
+
+  // Stop after the crossing document. Cap each stack too so a large project
+  // history cannot consume the entire page allowance.
+  let remaining = 4 * 1024 * 1024
+  return async (stack: Doc<'stacks'>, flagCount?: number) => {
+    let allowance = Math.min(remaining, 512 * 1024)
+    let projectCount = 0
+    if (allowance > 0) {
+      for await (const project of ctx.db.query('projects').withIndex('by_stackId', q => q.eq('stackId', stack._id))) {
+        const size = getDocumentSize(project)
+        remaining -= size
+        allowance -= size
+        projectCount++
+        if (allowance <= 0) break
+      }
+    }
+    const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
+    return {
+      ...summary(stack),
+      ...await creator(stack.creatorId),
+      ...await calculateStackPricing(ctx, stack.toolSubscriptions, stack.bundleSubscriptions, bundle),
+      description: stack.description ? stripTags(stack.description) : undefined,
+      tools: await Promise.all([...slugs].map(tool)),
+      flagCount,
+      projectCount,
+      projectCountLimited: allowance <= 0,
+    }
   }
 }
 
+function lowQuality(ctx: QueryCtx) {
+  return ctx.db.query('stacks').withIndex('by_isLowQuality', q => q.eq('isLowQuality', true)).order('desc')
+}
+
+async function countFlags(ctx: QueryCtx, id: Id<'stacks'>) {
+  let count = 0
+  for await (const _flag of ctx.db.query('stackFlags').withIndex('by_stackId', q => q.eq('stackId', id))) count++
+  return count
+}
+
+// Keep the original list contracts cheap for websites deployed before paging.
 export const getHiddenStacks = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdmin(ctx))) return null
-    // Enrich one stack at a time and count projects without retaining their content.
     const cards = []
-    for await (const stack of awaitingReviewQuery(ctx)) {
-      cards.push(await qualityCard(ctx, stack))
-    }
+    for await (const stack of awaitingReviewQuery(ctx)) cards.push(summary(stack))
     return cards
   },
 })
@@ -759,31 +786,69 @@ export const approveStack = mutation({
   },
 })
 
+async function rankedReports(ctx: QueryCtx) {
+  const reports = new Map<Id<'stacks'>, { flagCount: number; firstFlaggedAt: number }>()
+  for await (const flag of ctx.db.query('stackFlags')) {
+    const current = reports.get(flag.stackId)
+    reports.set(flag.stackId, {
+      flagCount: (current?.flagCount ?? 0) + 1,
+      firstFlaggedAt: Math.min(current?.firstFlaggedAt ?? flag.createdAt, flag.createdAt),
+    })
+  }
+  return [...reports].sort((a, b) => b[1].flagCount - a[1].flagCount)
+}
+
+const PAGE_SIZE = 20
+
+export const getQualityPage = query({
+  args: {
+    queue: v.union(v.literal('hidden'), v.literal('flagged'), v.literal('low')),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { queue, cursor }) => {
+    if (!(await isAdmin(ctx))) return null
+    const load = cardLoader(ctx)
+    const cards = []
+    if (queue === 'flagged') {
+      // Ranking needs all report counts, but only load details for this page.
+      const reports = await rankedReports(ctx)
+      let index = Number(cursor)
+      if (!Number.isSafeInteger(index) || index < 0) throw new Error('Invalid report cursor')
+      while (index < reports.length && cards.length < PAGE_SIZE) {
+        const [id, report] = reports[index++]
+        const stack = await ctx.db.get(id)
+        if (stack && !stack.isLowQuality) cards.push(await load(stack, report.flagCount))
+      }
+      return { cards, next: index < reports.length ? String(index) : null }
+    }
+
+    const rows = queue === 'hidden' ? awaitingReviewQuery(ctx) : lowQuality(ctx)
+    const page = await rows.paginate({ cursor, numItems: PAGE_SIZE, maximumBytesRead: 3 * 1024 * 1024 })
+    for (const stack of page.page) {
+      cards.push(await load(stack, queue === 'low' ? await countFlags(ctx, stack._id) : undefined))
+    }
+    return { cards, next: page.isDone ? null : page.continueCursor }
+  },
+})
+
 export const getFlaggedStacks = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdmin(ctx))) return null
 
-    const reports = new Map<Id<'stacks'>, { flagCount: number; firstFlaggedAt: number }>()
-    for await (const flag of ctx.db.query('stackFlags')) {
-      const current = reports.get(flag.stackId)
-      reports.set(flag.stackId, {
-        flagCount: (current?.flagCount ?? 0) + 1,
-        firstFlaggedAt: Math.min(current?.firstFlaggedAt ?? flag.createdAt, flag.createdAt),
-      })
-    }
-
     const result = []
-    for (const [stackId, report] of reports) {
+    const name = creatorNames(ctx)
+    for (const [stackId, report] of await rankedReports(ctx)) {
       const stack = await ctx.db.get(stackId)
       if (!stack || stack.isLowQuality) continue
       result.push({
-        ...await qualityCard(ctx, stack),
+        ...summary(stack),
+        creatorName: await name(stack.creatorId),
         _creationTime: stack._creationTime,
         ...report,
       })
     }
-    return result.sort((a, b) => b.flagCount - a.flagCount)
+    return result
   },
 })
 
@@ -823,19 +888,13 @@ export const getLowQualityStacks = query({
   handler: async (ctx) => {
     if (!(await isAdmin(ctx))) return null
 
-    const stacks = ctx.db
-      .query('stacks')
-      .withIndex('by_isLowQuality', (q) => q.eq('isLowQuality', true))
-      .order('desc')
-
     const cards = []
-    for await (const stack of stacks) {
-      let flagCount = 0
-      for await (const _flag of ctx.db.query('stackFlags').withIndex('by_stackId', q => q.eq('stackId', stack._id))) {
-        flagCount++
-      }
+    const name = creatorNames(ctx)
+    for await (const stack of lowQuality(ctx)) {
+      const flagCount = await countFlags(ctx, stack._id)
       cards.push({
-        ...await qualityCard(ctx, stack),
+        ...summary(stack),
+        creatorName: await name(stack.creatorId),
         _creationTime: stack._creationTime,
         flagCount,
         updatedAt: stack.updatedAt,

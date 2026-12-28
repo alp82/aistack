@@ -1,7 +1,7 @@
-import { useMutation, useQueries, useQuery } from "convex/react";
+import { useMutation, useQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Check, Flag, X } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { PriceDisplay } from "@/components/PriceDisplay";
 import { categoryColor, StackIcon } from "@/features/stack-view/ui";
 import { api } from "../../../convex/_generated/api";
@@ -11,15 +11,83 @@ import {
 	unmarkLowQuality,
 } from "./optimisticUpdates";
 
-// The web app can deploy before this query exists. useQueries returns a
-// subscription error as a value so the other moderation queues stay usable.
-const hiddenQuery = { hidden: { query: api.admin.getHiddenStacks, args: {} } };
-
 const PREVIEW_LENGTH = 180;
+const legacyQueries = {
+	hidden: api.admin.getHiddenStacks,
+	flagged: api.admin.getFlaggedStacks,
+	low: api.admin.getLowQualityStacks,
+};
+type Queue = keyof typeof legacyQueries;
+type Page = NonNullable<FunctionReturnType<typeof api.admin.getQualityPage>>;
+type QualityStack = Pick<
+	Page["cards"][number],
+	"_id" | "name" | "slug" | "oneLiner"
+> &
+	Partial<Page["cards"][number]>;
 
-type QualityStack = NonNullable<
-	FunctionReturnType<typeof api.admin.getHiddenStacks>
->[number] & { flagCount?: number };
+type PageProps = {
+	queue: Queue;
+	cursor?: string | null;
+	empty: ReactNode;
+	children: (stack: QualityStack) => ReactNode;
+};
+
+function Unavailable({ queue }: { queue: Queue }) {
+	return (
+		<output className="font-mono text-sm text-fg-muted">
+			{{ hidden: "Hidden", flagged: "Flagged", low: "Low quality" }[queue]}{" "}
+			stacks are temporarily unavailable.
+		</output>
+	);
+}
+
+// During a web-first rollout, subscribe to the original lightweight queue only
+// when the server does not yet know the paged function.
+function LegacyQueue({ queue, children, empty }: PageProps) {
+	const { rows } = useQueries({
+		rows: { query: legacyQueries[queue], args: {} },
+	});
+	if (rows instanceof Error) return <Unavailable queue={queue} />;
+	if (!rows) return null;
+	return rows.length ? rows.map(children) : empty;
+}
+
+function QualityPage({ cursor = null, ...props }: PageProps) {
+	const { queue, children, empty } = props;
+	const [expanded, setExpanded] = useState(false);
+	const result: Page | null | undefined | Error = useQueries({
+		page: { query: api.admin.getQualityPage, args: { queue, cursor } },
+	}).page;
+	if (result instanceof Error) {
+		if (
+			cursor === null &&
+			result.message.includes("Could not find public function")
+		)
+			return <LegacyQueue {...props} />;
+		return <Unavailable queue={queue} />;
+	}
+	if (!result) return null;
+	if (!result.cards.length && !result.next)
+		return cursor === null ? empty : null;
+	return (
+		<>
+			{result.cards.map(children)}
+			{result.next &&
+				(expanded ? (
+					<QualityPage {...props} cursor={result.next} />
+				) : (
+					<button
+						type="button"
+						className="cursor-pointer border-2 border-stroke-strong px-4 py-2 font-mono text-xs font-semibold text-fg-secondary hover:border-accent-lime hover:text-accent-lime"
+						aria-label={`Show more ${queue === "low" ? "low quality" : queue} stacks`}
+						onClick={() => setExpanded(true)}
+					>
+						Show more
+					</button>
+				))}
+		</>
+	);
+}
 
 function QualityStackDetails({ stack }: { stack: QualityStack }) {
 	const [expanded, setExpanded] = useState(false);
@@ -72,8 +140,11 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 							"Cost unknown"
 						)}
 						<span className="border-l border-stroke-subtle pl-3">
-							{stack.projectCount}{" "}
-							{stack.projectCount === 1 ? "project" : "projects"}
+							{stack.projectCount}
+							{stack.projectCountLimited ? "+" : ""}{" "}
+							{!stack.projectCountLimited && stack.projectCount === 1
+								? "project"
+								: "projects"}
 						</span>
 					</div>
 				)}
@@ -100,7 +171,7 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 			{stack.tools?.length === 0 && (
 				<p className="mt-3 font-mono text-xs text-fg-muted">No tools listed</p>
 			)}
-			{stack.tools?.length > 0 && (
+			{stack.tools && stack.tools.length > 0 && (
 				<ul
 					aria-label="Tools"
 					className="mt-3 flex flex-wrap gap-2 font-mono text-xs"
@@ -137,14 +208,7 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 }
 
 export function AdminQualityTab() {
-	const hidden:
-		| FunctionReturnType<typeof api.admin.getHiddenStacks>
-		| undefined
-		| Error = useQueries(hiddenQuery).hidden;
-	const hiddenStacks = hidden instanceof Error ? undefined : hidden;
 	const approveStack = useMutation(api.admin.approveStack);
-	const flaggedStacks = useQuery(api.admin.getFlaggedStacks);
-	const lowQualityStacks = useQuery(api.admin.getLowQualityStacks);
 	const markStackLowQuality = useMutation(
 		api.admin.markStackLowQuality,
 	).withOptimisticUpdate(markLowQuality);
@@ -180,44 +244,43 @@ export function AdminQualityTab() {
 				<h2 className="mb-6 text-2xl font-bold text-fg-primary">
 					Hidden stacks
 				</h2>
-				{hidden instanceof Error && (
-					<output className="font-mono text-sm text-fg-muted">
-						Hidden stacks are temporarily unavailable.
-					</output>
-				)}
-				{hiddenStacks?.length === 0 && (
-					<p className="font-mono text-sm text-fg-muted">
-						No hidden stacks awaiting review
-					</p>
-				)}
-				{hiddenStacks?.map((stack) => (
-					<div
-						key={stack._id}
-						className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
-					>
-						<QualityStackDetails stack={stack} />
-						<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
-							<button
-								type="button"
-								className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
-								onClick={() =>
-									runAction(() => approveStack({ stackId: stack._id }))
-								}
-							>
-								Approve
-							</button>
-							<button
-								type="button"
-								className="border-2 border-orange-400 px-4 py-2 text-orange-400 hover:bg-orange-400/10"
-								onClick={() =>
-									runAction(() => markStackLowQuality({ stackId: stack._id }))
-								}
-							>
-								Mark Low Quality
-							</button>
+				<QualityPage
+					queue="hidden"
+					empty={
+						<p className="font-mono text-sm text-fg-muted">
+							No hidden stacks awaiting review
+						</p>
+					}
+				>
+					{(stack) => (
+						<div
+							key={stack._id}
+							className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
+						>
+							<QualityStackDetails stack={stack} />
+							<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
+								<button
+									type="button"
+									className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
+									onClick={() =>
+										runAction(() => approveStack({ stackId: stack._id }))
+									}
+								>
+									Approve
+								</button>
+								<button
+									type="button"
+									className="border-2 border-orange-400 px-4 py-2 text-orange-400 hover:bg-orange-400/10"
+									onClick={() =>
+										runAction(() => markStackLowQuality({ stackId: stack._id }))
+									}
+								>
+									Mark Low Quality
+								</button>
+							</div>
 						</div>
-					</div>
-				))}
+					)}
+				</QualityPage>
 			</section>
 			{/* Flagged Stacks Section */}
 			<section className="py-12 sm:py-16">
@@ -229,15 +292,18 @@ export function AdminQualityTab() {
 						</h1>
 					</div>
 
-					{!flaggedStacks || flaggedStacks.length === 0 ? (
-						<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
-							<p className="font-mono text-sm text-fg-muted">
-								No flagged stacks to review
-							</p>
-						</div>
-					) : (
-						<div className="space-y-5">
-							{flaggedStacks.map((stack) => (
+					<div className="space-y-5">
+						<QualityPage
+							queue="flagged"
+							empty={
+								<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
+									<p className="font-mono text-sm text-fg-muted">
+										No flagged stacks to review
+									</p>
+								</div>
+							}
+						>
+							{(stack) => (
 								<div
 									key={stack._id}
 									className="border-2 border-orange-400/40 bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
@@ -270,9 +336,9 @@ export function AdminQualityTab() {
 										</button>
 									</div>
 								</div>
-							))}
-						</div>
-					)}
+							)}
+						</QualityPage>
+					</div>
 				</div>
 			</section>
 
@@ -286,15 +352,18 @@ export function AdminQualityTab() {
 						</h2>
 					</div>
 
-					{!lowQualityStacks || lowQualityStacks.length === 0 ? (
-						<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
-							<p className="font-mono text-sm text-fg-muted">
-								No stacks currently marked as low quality
-							</p>
-						</div>
-					) : (
-						<div className="space-y-5">
-							{lowQualityStacks.map((stack) => (
+					<div className="space-y-5">
+						<QualityPage
+							queue="low"
+							empty={
+								<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
+									<p className="font-mono text-sm text-fg-muted">
+										No stacks currently marked as low quality
+									</p>
+								</div>
+							}
+						>
+							{(stack) => (
 								<div
 									key={stack._id}
 									className="border-2 border-stroke-strong bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
@@ -315,9 +384,9 @@ export function AdminQualityTab() {
 										</button>
 									</div>
 								</div>
-							))}
-						</div>
-					)}
+							)}
+						</QualityPage>
+					</div>
 				</div>
 			</section>
 		</>

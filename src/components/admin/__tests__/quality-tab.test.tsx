@@ -1,25 +1,73 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { AdminQualityTab } from "../AdminQualityTab";
 
 const backend = vi.hoisted(() => ({
-	queues: {} as Record<string, unknown[]>,
-	hidden: new Error(
-		"Could not find public function for 'admin:getHiddenStacks'",
-	) as unknown,
+	queues: {} as Record<string, unknown>,
+	hidden: [] as unknown,
+	legacy: false,
+	next: null as string | null,
+	second: [] as unknown[],
 }));
+
+beforeEach(() => {
+	backend.queues = {};
+	backend.hidden = [];
+	backend.legacy = false;
+	backend.next = null;
+	backend.second = [];
+});
+
 vi.mock("convex/react", () => ({
 	useMutation: () => ({ withOptimisticUpdate: () => vi.fn() }),
-	useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
-		if (getFunctionName(query) === "admin:getHiddenStacks")
-			throw backend.hidden;
-		return backend.queues[getFunctionName(query)] ?? [];
+	useQueries: ({
+		page,
+		rows,
+	}: {
+		page?: { args: { queue: string; cursor: string | null } };
+		rows?: { query: Parameters<typeof getFunctionName>[0] };
+	}) => {
+		if (rows) {
+			const name = getFunctionName(rows.query);
+			return {
+				rows:
+					name === "admin:getHiddenStacks"
+						? backend.hidden
+						: (backend.queues[name] ?? []),
+			};
+		}
+		if (backend.legacy)
+			return {
+				page: new Error(
+					"Could not find public function for 'admin:getQualityPage'",
+				),
+			};
+		if (!page) throw new Error("Missing page query");
+		const { queue, cursor } = page.args;
+		const cards =
+			queue === "hidden"
+				? backend.hidden
+				: (backend.queues[
+						queue === "flagged"
+							? "admin:getFlaggedStacks"
+							: "admin:getLowQualityStacks"
+					] ?? []);
+		return {
+			page:
+				cards instanceof Error
+					? cards
+					: {
+							cards: cursor ? backend.second : cards,
+							next: queue === "hidden" && !cursor ? backend.next : null,
+						},
+		};
 	},
-	useQueries: () => ({ hidden: backend.hidden }),
 }));
 
 it("keeps the other queues available during a web-first deploy and recovers when the query lands", () => {
+	backend.legacy = true;
+	backend.hidden = new Error("Missing hidden list");
 	const { rerender } = render(<AdminQualityTab />);
 	expect(screen.getByText("Flagged Stacks")).toBeInTheDocument();
 	expect(screen.getByText("Low Quality Stacks")).toBeInTheDocument();
@@ -129,4 +177,39 @@ it("shows report counts alongside details in both moderation queues during rollo
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Show more" }));
 	expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+});
+
+it("isolates failed queues, appends pages, and distinguishes lower bounds", () => {
+	backend.queues["admin:getFlaggedStacks"] = new Error("Flagged failed");
+	backend.hidden = [
+		{
+			_id: "a",
+			name: "First",
+			slug: "a",
+			projectCount: 2,
+			projectCountLimited: true,
+		},
+	];
+	backend.next = "cursor";
+	backend.second = [{ _id: "b", name: "Next", slug: "b", projectCount: 0 }];
+	const { rerender } = render(<AdminQualityTab />);
+	expect(screen.getByText("2+ projects")).toBeInTheDocument();
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"Flagged stacks are temporarily unavailable",
+	);
+	expect(screen.queryByText("Next")).toBeNull();
+	fireEvent.click(
+		screen.getByRole("button", { name: "Show more hidden stacks" }),
+	);
+	expect(screen.getByText("Next")).toBeInTheDocument();
+	expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(2);
+	expect(
+		screen.queryByRole("button", { name: "Show more hidden stacks" }),
+	).toBeNull();
+	backend.queues = { "admin:getLowQualityStacks": new Error("Low failed") };
+	rerender(<AdminQualityTab />);
+	expect(screen.getByRole("status")).toHaveTextContent(
+		"Low quality stacks are temporarily unavailable",
+	);
+	expect(screen.getByText("Next")).toBeInTheDocument();
 });
