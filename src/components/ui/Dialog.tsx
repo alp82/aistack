@@ -8,6 +8,7 @@ interface DialogProps {
 	onClose: () => void;
 	children: React.ReactNode;
 	title?: string;
+	ariaLabel?: string;
 	titleIcon?: React.ReactNode;
 	/** sm = 28rem, md = 32rem, lg = 56rem (default for forms) */
 	size?: "sm" | "md" | "lg";
@@ -18,7 +19,7 @@ interface DialogProps {
 }
 
 const sizeClasses = {
-	sm: "max-w-[28rem] min-w-[24rem]",
+	sm: "max-w-[28rem]",
 	md: "max-w-[32rem] min-w-[28rem]",
 	lg: "max-w-4xl min-w-[40rem]",
 };
@@ -28,6 +29,7 @@ export function Dialog({
 	onClose,
 	children,
 	title,
+	ariaLabel,
 	titleIcon,
 	size = "md",
 	padding,
@@ -59,14 +61,18 @@ export function Dialog({
 				<div
 					className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${accentClass ?? ""}`}
 				>
-					<div
+					<button
+						type="button"
+						aria-hidden="true"
+						tabIndex={-1}
 						className="absolute inset-0 bg-bg-canvas/80 backdrop-blur-md"
 						onClick={onClose}
-						onKeyDown={(e) => e.key === "Escape" && onClose()}
 					/>
 					<div
 						role="dialog"
+						onKeyDown={(e) => e.key === "Escape" && onClose()}
 						aria-modal="true"
+						aria-label={ariaLabel}
 						aria-labelledby={title ? titleId : undefined}
 						className={`relative w-full ${sizeClasses[size]} ${scrollClass} border-2 border-stroke-strong bg-bg-panel ${paddingClass} shadow-[6px_6px_0_var(--stroke-strong)]`}
 					>

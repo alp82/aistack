@@ -26,7 +26,13 @@ export function ConfirmDialog({
 	variant = "default",
 }: ConfirmDialogProps) {
 	return (
-		<Dialog open={open} onClose={onClose} size="sm">
+		<Dialog
+			open={open}
+			onClose={onClose}
+			size="sm"
+			ariaLabel={title}
+			scrollable
+		>
 			<div className="flex items-start gap-4">
 				{variant === "danger" && (
 					<div className="flex size-10 shrink-0 items-center justify-center border border-destructive/30 bg-destructive/10">
@@ -37,10 +43,12 @@ export function ConfirmDialog({
 					<h3 className="font-mono text-base font-bold text-fg-primary">
 						{title}
 					</h3>
-					<p className="mt-2 text-sm text-fg-secondary">{description}</p>
+					<p className="mt-2 break-words text-sm text-fg-secondary">
+						{description}
+					</p>
 				</div>
 			</div>
-			<div className="mt-6 flex gap-3 justify-end">
+			<div className="mt-6 flex flex-wrap gap-3 justify-end">
 				<Button
 					type="button"
 					variant="outline"

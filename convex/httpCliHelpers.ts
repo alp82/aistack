@@ -65,13 +65,13 @@ export const upsertStackResources = internalMutation({
     stackId: v.id('stacks'),
     resources: v.array(ResourceInput),
   },
-  returns: v.object({
+  returns: v.union(v.null(), v.object({
     slug: v.string(),
     shortId: v.string(),
-  }),
+  })),
   handler: async (ctx, args) => {
     const stack = await ctx.db.get(args.stackId)
-    if (!stack) throw new Error('Stack not found')
+    if (!stack) return null
     if (stack.creatorId !== args.creatorId) {
       throw new Error('Not authorized to write to this stack')
     }

@@ -42,7 +42,7 @@ export const getByTokenHash = internalQuery({
       .query('cliTokens')
       .withIndex('by_tokenHash', (q) => q.eq('tokenHash', args.tokenHash))
       .first()
-    if (!doc) return null
+    if (!doc || (doc.stackId && !(await ctx.db.get(doc.stackId)))) return null
     if (doc.expiresAt <= Date.now()) return null
     return { userId: doc.userId, _id: doc._id, stackId: doc.stackId, scopes: doc.scopes }
   },

@@ -118,7 +118,7 @@ async function validateBearerToken(
   }
   const tokenDoc = await resolveToken(ctx, authHeader.slice(7))
   if (!tokenDoc) {
-    return jsonResponse({ error: 'Invalid or expired token' }, 401)
+    return jsonResponse({ error: 'Invalid or expired token. Run login again to link this machine to a stack.' }, 401)
   }
   if (!tokenDoc.scopes.includes(requiredScope)) {
     // 403, not 401: the credential is good and re-authenticating with the same
@@ -423,6 +423,8 @@ export const stackCollect = httpAction(async (ctx, request) => {
     stackId: tokenStackId,
     resources: body.resources.map(stripRetiredResourceFields) as any,
   })
+
+  if (!result) return jsonResponse({ error: 'Linked stack no longer exists. Run login again.' }, 409)
 
   const now = Date.now()
   await ctx.runMutation(internal.cliTokens.refreshToken, {
@@ -882,6 +884,7 @@ export const syncConfig = httpAction(async (ctx, request) => {
   const stackConfig = await ctx.runQuery(internal.measured.getSyncConfigForStack, {
     stackId: tokenDoc.stackId,
   })
+  if (!stackConfig) return jsonResponse(anonymous)
   return jsonResponse({
     ...config,
     publishCost: stackConfig.publishCost,

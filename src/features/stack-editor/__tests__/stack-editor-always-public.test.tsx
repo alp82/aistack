@@ -5,6 +5,7 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +89,28 @@ describe("StackEditor always-public controls", () => {
 		expect(
 			screen.queryByRole("button", { name: /unpublish/i }),
 		).not.toBeInTheDocument();
+	});
+
+	it("requires confirmation to delete the saved stack and lets the owner cancel", async () => {
+		const remove = await setupUpdateSpy();
+		render(
+			<StackEditor mode="edit" actor={ACTOR} initialValue={INITIAL_VALUE} />,
+		);
+		const button = screen.getByRole("button", { name: /delete stack/i });
+		fireEvent.click(button);
+		const dialog = () =>
+			within(screen.getByRole("dialog", { name: /delete stack/i }));
+		expect(dialog().getByText(/permanently deletes/i)).toHaveTextContent(
+			/My Stack.*synced usage.*account/,
+		);
+		fireEvent.click(dialog().getByRole("button", { name: /cancel/i }));
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(button);
+		fireEvent.click(dialog().getByRole("button", { name: /delete stack/i }));
+		await waitFor(() =>
+			expect(remove).toHaveBeenCalledWith({ stackId: "stack_test" }),
+		);
+		expect(remove).toHaveBeenCalledOnce();
 	});
 
 	it("saves a stack with no manual tools and sends no published field", async () => {

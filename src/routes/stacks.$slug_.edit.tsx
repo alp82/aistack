@@ -33,6 +33,7 @@ function EditStackPage() {
 	const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
 	const session = authClient.useSession();
 	const getOrCreateCreator = useMutation(api.creators.getOrCreateForUser);
+	const [deleting, setDeleting] = useState(false);
 	const stackData = useQuery(api.stacks.getForEdit, { slug });
 
 	// Get user's Google profile image as default
@@ -84,7 +85,12 @@ function EditStackPage() {
 		}
 	}, [stackData, slug, navigate]);
 
-	if (authLoading || loadingCreator || stackData === undefined) {
+	if (
+		authLoading ||
+		loadingCreator ||
+		stackData === undefined ||
+		(deleting && !stackData)
+	) {
 		return (
 			<div className="flex min-h-screen items-center justify-center bg-bg-canvas">
 				<div className="font-mono text-sm text-fg-muted">Loading...</div>
@@ -113,6 +119,7 @@ function EditStackPage() {
 	return (
 		<StackEditor
 			mode="edit"
+			onDeleting={setDeleting}
 			actor={creator}
 			initialValue={{
 				_id: stackData._id,

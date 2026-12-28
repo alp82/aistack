@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ExternalLink, Save, Wrench } from "lucide-react";
+import { ExternalLink, Save, Trash2, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BundleSubscriptionEntry } from "@/components/BundlePicker";
 import { GridBackground } from "@/components/GridBackground";
@@ -9,6 +9,8 @@ import {
 	draftSubscription,
 	type ToolSubscriptionEntry,
 } from "@/components/ToolPicker";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { canSync } from "@/features/measured/canSync";
 import { SYNC_EDITOR_NOTE, SYNC_LABEL_SYNC } from "@/features/measured/copy";
 import { SyncCommand, SyncHowLink } from "@/features/measured/SyncCommand";
@@ -125,15 +127,21 @@ type StackEditorProps = {
 	actor: CreatorProfile;
 	guestSession?: boolean;
 	initialValue?: StackEditorInitialValue;
+	onDeleting?: (busy: boolean) => void;
 };
 
 export function StackEditor({
 	mode,
 	actor,
+	onDeleting,
 	initialValue,
 	guestSession = false,
 }: StackEditorProps) {
 	const navigate = useNavigate();
+	const remove = useMutation(api.stackDeletion.remove);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	const [deleteError, setDeleteError] = useState("");
 	const createStack = useMutation(api.stacks.create);
 	const updateStack = useMutation(api.stacks.update);
 	const landStagedAvatar = useMutation(api.creators.landStagedAvatar);
@@ -169,6 +177,24 @@ export function StackEditor({
 		creatorId,
 	});
 
+	async function deleteStack() {
+		if (!initialValue || deleting || state.saving) return;
+		setDeleteError("");
+		setDeleting(true);
+		onDeleting?.(true);
+		try {
+			await remove({ stackId: initialValue._id });
+		} catch {
+			setConfirmDelete(false);
+			setDeleteError("Could not delete this stack. Please try again.");
+			setDeleting(false);
+			onDeleting?.(false);
+			return;
+		}
+		disableDraftSaving();
+		localStorage.removeItem(getDraftKey(initialValue.slug));
+		await navigate({ to: "/stacks/new", replace: true });
+	}
 	const allTools = useQuery(api.tools.listForEditor) ?? [];
 	const allModels = useQuery(api.models.listForEditor) ?? [];
 
@@ -502,7 +528,7 @@ export function StackEditor({
 										<button
 											type="button"
 											onClick={handleSave}
-											disabled={state.saving}
+											disabled={state.saving || deleting}
 											className="inline-flex items-center gap-2 px-3 py-2 sm:px-4 border-2 border-accent-lime bg-accent-lime font-mono text-xs font-bold uppercase tracking-wider text-accent-lime-contrast hover:bg-accent-lime-strong transition-colors disabled:opacity-50 cursor-pointer"
 										>
 											<Save className="size-4" />
@@ -611,6 +637,45 @@ export function StackEditor({
 									}
 								/>
 							</div>
+							{mode === "edit" && initialValue && (
+								<section className="mt-10 mb-20 flex flex-wrap items-center justify-between gap-5 border-t border-stroke-subtle pt-6 sm:mt-12 lg:mb-0">
+									<div>
+										<h2 className="font-mono text-sm font-bold text-fg-primary">
+											Delete this stack
+										</h2>
+										<p className="mt-1 text-sm text-fg-secondary">
+											Permanently remove this stack and its synced usage.
+										</p>
+										{deleteError && (
+											<p role="alert" className="mt-2 text-sm text-destructive">
+												{deleteError}
+											</p>
+										)}
+									</div>
+									<Button
+										type="button"
+										variant="destructive"
+										className="font-mono text-xs font-bold uppercase tracking-wider"
+										disabled={state.saving || deleting}
+										onClick={() => setConfirmDelete(true)}
+									>
+										<Trash2 className="size-4" />
+										Delete stack
+									</Button>
+									<ConfirmDialog
+										open={confirmDelete}
+										title="Delete stack?"
+										description={`This permanently deletes “${initialValue.name}”, its synced usage, projects and unshared resources. Linked machines will stop syncing to this stack. You’ll keep your account. This can’t be undone.`}
+										variant="danger"
+										confirmLabel="Delete stack"
+										loading={deleting}
+										onConfirm={deleteStack}
+										onClose={() => {
+											if (!deleting) setConfirmDelete(false);
+										}}
+									/>
+								</section>
+							)}
 						</main>
 						<ToolsSidebar
 							stackId={initialValue?._id}
@@ -695,7 +760,7 @@ export function StackEditor({
 					position: "fixed",
 					bottom: "5rem",
 					right: "1rem",
-					zIndex: 9998,
+					zIndex: 40,
 				}}
 				className="flex items-center gap-2 border-2 border-accent-lime bg-accent-lime px-4 py-3 font-mono text-xs font-bold uppercase tracking-wider text-accent-lime-contrast shadow-[4px_4px_0_var(--stroke-strong)] transition-colors hover:bg-accent-lime-strong lg:hidden"
 			>

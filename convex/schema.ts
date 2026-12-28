@@ -897,6 +897,7 @@ const TierPricing = v.object({
 
 export default defineSchema({
   creators: defineTable({
+    deletedMarkedStack: v.optional(v.literal(true)),
     name: v.string(),
     slug: v.string(),
     userId: v.optional(v.string()),
@@ -1241,6 +1242,7 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
   })
+    .index('by_stack', ['stackId'])
     .index('by_userCode', ['userCode'])
     .index('by_secretId', ['secretId'])
     // Feeds the hourly cleanup cron (#52). `authStart` is unauthenticated and
@@ -1306,6 +1308,7 @@ export default defineSchema({
     expiresAt: v.number(),
     lastUsedAt: v.number(),
   })
+    .index('by_stack', ['stackId'])
     .index('by_tokenHash', ['tokenHash'])
     .index('by_userId', ['userId']),
 
@@ -1725,8 +1728,7 @@ export default defineSchema({
     createdAt: v.number(),
     event: ActivityEvent,
   })
-    // The feed's only query. `by_stack_createdAt` is deliberately NOT built -
-    // nothing on this map reads per-stack activity. Add it when something does.
+    .index('by_stack', ['stackId'])
     .index('by_createdAt', ['createdAt']),
 
   // -------------------------------------------------------------------------

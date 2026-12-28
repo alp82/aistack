@@ -114,6 +114,7 @@ import type * as seeds_creators from "../seeds/creators.js";
 import type * as seeds_models from "../seeds/models.js";
 import type * as seeds_stacks from "../seeds/stacks.js";
 import type * as seeds_tools from "../seeds/tools.js";
+import type * as stackDeletion from "../stackDeletion.js";
 import type * as stacks from "../stacks.js";
 import type * as tools from "../tools.js";
 import type * as viewAnalytics from "../viewAnalytics.js";
@@ -234,6 +235,7 @@ declare const fullApi: ApiFromModules<{
   "seeds/models": typeof seeds_models;
   "seeds/stacks": typeof seeds_stacks;
   "seeds/tools": typeof seeds_tools;
+  stackDeletion: typeof stackDeletion;
   stacks: typeof stacks;
   tools: typeof tools;
   viewAnalytics: typeof viewAnalytics;

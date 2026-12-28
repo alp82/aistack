@@ -469,7 +469,8 @@ export const create = mutation({
 
     const now = Date.now()
     const id = await ctx.db.insert('stacks', {
-      publicationHold: await listsApprovedTool(ctx, toolSubscriptions) ? undefined : true,
+      isLowQuality: creator.deletedMarkedStack,
+      publicationHold: !creator.deletedMarkedStack && await listsApprovedTool(ctx, toolSubscriptions) ? undefined : true,
       name: args.name,
       slug,
       shortId,
@@ -1266,6 +1267,8 @@ export const listMeasuredModels = query({
     })
   ),
   handler: async (ctx, args) => {
+    // The editor subscription can refresh before navigation after deletion.
+    if (!(await ctx.db.get(args.stackId))) return []
     const stack = await requireStackOwner(ctx, args.stackId)
     const entries = (await stackModelList(ctx, stack)).filter((e) => e.measured)
     return await Promise.all(

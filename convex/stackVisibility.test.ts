@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { ADMIN_EMAILS } from './lib/admin'
 import schema from './schema'
@@ -233,5 +233,92 @@ test('guests can check a name without learning pending or rejected status', asyn
     await t.run(ctx => ctx.db.patch(toolId, { reviewStatus }))
     expect(await t.query(api.tools.checkDraft, draft)).toBe('Name unavailable')
     expect(await owner.query(api.tools.checkDraft, draft)).not.toContain('catalog')
+  }
+})
+
+test('only the owner can delete, and retries preserve a replacement and shared files', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner, other, admin, toolId, creatorId } = await setup()
+    await admin.mutation(api.admin.approveTool, { toolId })
+    const resource = (name: string) => ({
+      type: 'rule', group: 'manual', name, stableKey: name, files: [{ name: 'rule.md', content: name }],
+    })
+    const { _id: stackId, slug } = await owner.mutation(api.stacks.create, {
+      ...input, resources: [resource('shared'), resource('private')],
+    })
+    const remove = api.stackDeletion.remove
+    await expect(t.mutation(remove, { stackId })).rejects.toThrow('Not authenticated')
+    await expect(other.mutation(remove, { stackId })).rejects.toThrow('Not authorized')
+    expect(await t.query(api.stacks.getBySlug, { slug })).not.toBeNull()
+    const sessionId = await t.run(async ctx => {
+      const sessionId = await ctx.db.insert('cliSessions', {
+        userCode: 'test', secretId: 'test', status: 'approved', userId: 'owner', stackId, createdAt: 1, expiresAt: Date.now() + 60_000,
+      })
+      await ctx.db.insert('stackFlags', { stackId, userId: 'other', createdAt: 1 })
+      await ctx.db.insert('stackUpvotes', { stackId, userId: 'other', createdAt: 1 })
+      await ctx.db.insert('reconcileDismissals', { stackId, atomKind: 'model', atomKey: 'key', dismissedAt: 1 })
+      const name = { stackId, category: 'skills', name: 'example' } as const
+      await ctx.db.insert('publishedNameOptIns', { ...name, optedInAt: 1 })
+      await ctx.db.insert('keptPrivateNames', { ...name, group: null, count: 1, stagedAt: 1 })
+      const view = { targetKind: 'stack', targetId: stackId, dayStartMs: 1 } as const
+      await ctx.db.insert('viewCounters', { ...view, referrerBucket: 'direct', count: 1 })
+      await ctx.db.insert('viewDedupe', { ...view, visitorHash: 'visitor' })
+      return sessionId
+    })
+    await owner.mutation(remove, { stackId })
+    expect(await owner.query(api.stacks.listMeasuredModels, { stackId })).toEqual([])
+    expect(await t.mutation(internal.cliSessions.issueTokenAndDeleteSession, {
+      sessionId, tokenHash: 'digest', userId: 'owner', createdAt: 1, expiresAt: 2, lastUsedAt: 1,
+    })).toBeNull()
+    expect(await t.query(internal.discordStats.readAnswer, {
+      stackId, creatorId, endDate: '2026-08-28', days: 7,
+    })).toBeNull()
+    expect(await t.query(api.stacks.getBySlug, { slug })).toBeNull()
+    expect(await t.query(api.stacks.getPublicSummary, { slug })).toBeNull()
+    expect(await t.query(api.stacks.listSitemapEntries)).toEqual({ stackSlugs: [], creatorHandles: [] })
+    expect(await t.query(api.activityFeed.stream, {})).toMatchObject({ rows: [] })
+    expect(await t.query(api.stacks.getLandingStats)).toMatchObject({ stackCount: 0 })
+    const next = await owner.mutation(api.stacks.create, {
+      ...input, projects: [], resources: [resource('shared')], expectedStackCount: 0,
+    })
+    await owner.mutation(remove, { stackId })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await t.query(api.stacks.getBySlug, { slug: next.slug })).not.toBeNull()
+    await t.run(async ctx => {
+      expect(await ctx.db.get(creatorId)).not.toBeNull()
+      for (const table of ['projects', 'stackFlags', 'stackUpvotes', 'viewCounters', 'viewDedupe',
+        'publishedNameOptIns', 'keptPrivateNames', 'reconcileDismissals', 'cliSessions'] as const) {
+        expect(await ctx.db.query(table).first(), table).toBeNull()
+      }
+      expect(await ctx.db.query('activityEvents').collect()).toMatchObject([{ stackId: next._id }])
+      expect(await ctx.db.query('resourceLinks').collect()).toMatchObject([{ ownerId: next._id }])
+      expect(await ctx.db.query('resources').collect()).toMatchObject([{ name: 'shared' }])
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('deleting a marked stack keeps the profile hidden and blocks both tool submission paths', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner, admin, toolId } = await setup()
+    const { _id: stackId } = await owner.mutation(api.stacks.create, input)
+    await admin.mutation(api.admin.markStackLowQuality, { stackId })
+    await owner.mutation(api.stackDeletion.remove, { stackId })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await t.query(api.creators.getByHandle, { handle: 'writer' })).toBeNull()
+    const draftTool = { name: 'New tool', categories: [], tiers: [] }
+    await expect(owner.mutation(api.stacks.create, {
+      ...input, toolSubscriptions: [{ ...subscription, draftTool }],
+    })).rejects.toThrow('low quality')
+    await admin.mutation(api.admin.approveTool, { toolId })
+    const next = await owner.mutation(api.stacks.create, input)
+    await owner.mutation(api.stacks.update, { stackId: next._id, toolSubscriptions: [subscription] })
+    expect(await t.query(api.stacks.getBySlug, { slug: next.slug })).toBeNull()
+    await expect(owner.mutation(api.tools.create, draftTool)).rejects.toThrow('low quality')
+  } finally {
+    vi.useRealTimers()
   }
 })

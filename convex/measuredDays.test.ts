@@ -1277,3 +1277,58 @@ describe('partial syncs per harness', () => {
     expect(claude?.efficiency).toEqual(efficiency)
   })
 })
+
+test('deleting a stack fences auto-sync immediately and drains measured history in retryable batches', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  // An unbounded scan or delete cannot pass under these limits.
+  const t = convexTest({ schema, modules, transactionLimits: { documentsRead: 24, documentsWritten: 24 } })
+  const { stackId, slug } = await seedStack(t, { autoSync: { enabled: true, frequencyHours: 6 } })
+  const tokenId = await seedToken(t, 'machine', stackId, 'laptop')
+  const sync = () => t.mutation(internal.measured.publishForToken, {
+    tokenId, trigger: 'auto', payloads: [payload()],
+    measuredDays: dayWire([{ date: '2026-08-28', usage: usageDay() }]),
+  })
+  await sync()
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  await t.run(async ctx => {
+    await ctx.db.insert('measuredAccountEvidence', { stackId, date: '2026-08-28', harnesses: [] })
+    expect(await ctx.db.query('measuredModelCounts').first()).toMatchObject({ days: 1 })
+  })
+  for (let start = 0; start < 80; start += 10) {
+    await t.run(async ctx => {
+      for (let i = start; i < start + 10; i++) {
+        const workspaceEvidence = await ctx.db.insert('measuredWorkspaceEvidence', { harnesses: [] })
+        await ctx.db.insert('measuredDays', {
+          stackId, machine: String(i), date: '2026-08-27', capturedAt: NOW, receivedAt: NOW,
+          workspaceEvidence, aggregateVersion: 'measured-days/v1', fingerprint: String(i),
+        })
+      }
+    })
+  }
+  await t.withIdentity(IDENTITY).mutation(api.stackDeletion.remove, { stackId })
+  expect(await t.query(api.measured.getUsageByStackSlug, { slug })).toBeNull()
+  expect(await t.query(api.leaderboard.get, {})).toMatchObject({ stackCount: 0, totalTokens: 0 })
+  expect(await t.query(internal.measured.getSyncConfigForStack, { stackId })).toBeNull()
+  await expect(sync()).rejects.toThrow('Linked stack no longer exists')
+  const headers = { Authorization: 'Bearer machine' }
+  const config = await t.fetch('/api/cli/sync-config', { headers })
+  expect(await config.json()).toMatchObject({ stack: null, autoSync: null, publishWorkflow: false })
+  const send = () => t.fetch('/api/cli/sync', {
+    headers, method: 'POST', body: JSON.stringify({ trigger: 'auto', payloads: [payload()] }),
+  })
+  expect((await send()).status).toBe(401)
+  await t.mutation(internal.stackDeletion.cleanup, { stackId })
+  expect(await t.run(ctx => ctx.db.query('measuredDays').first())).not.toBeNull()
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  await t.mutation(internal.stackDeletion.cleanup, { stackId })
+  expect(await (await send()).json()).toMatchObject({ error: expect.stringContaining('login') })
+  await t.run(async ctx => {
+    for (const table of ['measuredDays', 'measuredWorkspaceEvidence', 'measuredModelCounts',
+      'measuredAccountEvidence', 'measuredSyncState', 'measuredMachineOrdinals', 'measuredInventory',
+      'leaderboardRollups', 'cliTokens'] as const) {
+      expect(await ctx.db.query(table).first(), table).toBeNull()
+    }
+  })
+})
