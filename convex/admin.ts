@@ -1,6 +1,6 @@
 import { awaitingReview, isPublicStack, releaseHold } from './lib/stackVisibility'
-import { mutation, query, type QueryCtx } from './_generated/server'
-import { getDocumentSize, v } from 'convex/values'
+import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { ConvexError, getDocumentSize, v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 // @ts-ignore - components will be generated after convex dev restarts
 import { components } from './_generated/api'
@@ -192,13 +192,14 @@ export const getPendingTools = query({
       loadToolSubmitters(ctx, userIds),
       ctx.db.query('stacks').order('desc').collect(),
     ])
-    const stacksByTool = new Map<string, Array<{ slug: string; name: string }>>(
+    const stacksByTool = new Map<string, Array<{ slug: string; name: string; held: boolean }>>(
       tools.map((tool) => [tool.slug, []]),
     )
     for (const stack of stacks) {
       const toolSlugs = new Set(stack.toolSubscriptions.map((sub) => sub.toolSlug))
       for (const slug of toolSlugs) {
         stacksByTool.get(slug)?.push({
+          held: !isPublicStack(stack) && !stack.isLowQuality,
           slug: `${stack.slug}-${stack.shortId}`,
           name: stack.name,
         })
@@ -261,6 +262,10 @@ export const approveTool = mutation({
   },
 })
 
+async function rejectCatalogTool(ctx: MutationCtx, toolId: Id<'tools'>) {
+  await ctx.db.patch(toolId, { reviewStatus: 'rejected', updatedAt: Date.now() })
+}
+
 export const rejectTool = mutation({
   args: {
     toolId: v.id('tools'),
@@ -270,10 +275,7 @@ export const rejectTool = mutation({
       throw new Error('Unauthorized')
     }
 
-    await ctx.db.patch(args.toolId, {
-      reviewStatus: 'rejected',
-      updatedAt: Date.now(),
-    })
+    await rejectCatalogTool(ctx, args.toolId)
   },
 })
 
@@ -697,6 +699,62 @@ export const rejectToolEditSuggestion = mutation({
 const MAX_TOOLS = 32
 const MAX_BUNDLES = 16
 
+// One shared subscription for the entire tab. Count each stack once, including
+// indirect subscriptions. Never infer exclusivity from a truncated scan.
+async function qualityUsage(ctx: QueryCtx) {
+  let bytes = 4 * 1024 * 1024
+  let docs = 1500
+  let edges = 12000
+  const bundles = new Map<string, string[]>()
+  const counts = new Map<string, number>()
+  for await (const stack of ctx.db.query('stacks')) {
+    bytes -= getDocumentSize(stack)
+    if (--docs <= 0 || bytes <= 0) return null
+    const tools = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
+    edges -= stack.toolSubscriptions.length
+    for (const { bundleSlug } of stack.bundleSubscriptions ?? []) {
+      if (!bundles.has(bundleSlug)) {
+        const bundle = await lookupBundle(ctx, bundleSlug)
+        if (bundle) bytes -= getDocumentSize(bundle)
+        if (--docs <= 0 || bytes <= 0 || bundles.size >= 256) return null
+        bundles.set(bundleSlug, bundle?.toolSlugs ?? [])
+      }
+      const members = bundles.get(bundleSlug) ?? []
+      edges -= members.length + 1
+      if (edges < 0) return null
+      for (const slug of members) tools.add(slug)
+    }
+    if (edges < 0) return null
+    for (const slug of tools) {
+      if (slug.length > 200) return null
+      counts.set(slug, (counts.get(slug) ?? 0) + 1)
+      if (counts.size > 2000) return null
+    }
+  }
+  return Array.from(counts, ([slug, count]) => ({ slug, count }))
+}
+
+export const getQualityUsage = query({
+  args: {},
+  handler: async ctx => (await isAdmin(ctx)) ? qualityUsage(ctx) : null,
+})
+
+async function visibleTools(ctx: QueryCtx, stack: Doc<'stacks'>) {
+  // Bound both the number of lookups (including misses) and the size of
+  // catalog documents. Stop after the document that crosses the budget.
+  let catalogBytes = 4 * 1024 * 1024
+  const tools = []
+  const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
+  for (const slug of slugs) {
+    if (tools.length >= MAX_TOOLS || catalogBytes <= 0) break
+    const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
+    if (tool) catalogBytes -= getDocumentSize(tool)
+    const icon = tool?.iconStorageId ? await ctx.storage.getUrl(tool.iconStorageId) : null
+    tools.push({ toolId: tool?._id, slug, name: tool?.name ?? slug, iconUrl: icon ?? tool?.iconUrl, reviewStatus: tool?.reviewStatus })
+  }
+  return { tools, slugs, catalogBytes }
+}
+
 export const getQualityDetails = query({
   args: { stackId: v.id('stacks') },
   handler: async (ctx, { stackId }) => {
@@ -705,19 +763,8 @@ export const getQualityDetails = query({
     if (!stack) return null
     const creator = await ctx.db.get(stack.creatorId)
 
-    // Bound both the number of lookups (including misses) and the size of
-    // catalog documents. Stop after the document that crosses the budget.
-    let catalogBytes = 4 * 1024 * 1024
-    const tools = []
-    const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
-    for (const slug of slugs) {
-      if (tools.length >= MAX_TOOLS || catalogBytes <= 0) break
-      const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
-      if (tool) catalogBytes -= getDocumentSize(tool)
-      const icon = tool?.iconStorageId ? await ctx.storage.getUrl(tool.iconStorageId) : null
-      tools.push({ slug, name: tool?.name ?? slug, iconUrl: icon ?? tool?.iconUrl, reviewStatus: tool?.reviewStatus })
-    }
-
+    const { tools, slugs, catalogBytes: remaining } = await visibleTools(ctx, stack)
+    let catalogBytes = remaining
     const bundles = new Map<string, Doc<'bundles'> | null>()
     const subscriptions = stack.bundleSubscriptions ?? []
     const bundleSlugs = new Set(subscriptions.map(sub => sub.bundleSlug))
@@ -758,6 +805,7 @@ export const getHiddenStacks = query({
     if (!(await isAdmin(ctx))) return null
     return (await awaitingReview(ctx)).map((stack) => ({
       _id: stack._id,
+      _creationTime: stack._creationTime,
       slug: `${stack.slug}-${stack.shortId}`,
       name: stack.name,
       oneLiner: stack.oneLiner,
@@ -813,10 +861,30 @@ export const getFlaggedStacks = query({
 })
 
 export const markStackLowQuality = mutation({
-  args: { stackId: v.id('stacks') },
-  handler: async (ctx, args) => {
+  args: {
+    stackId: v.id('stacks'),
+    reject: v.optional(v.array(v.object({
+      toolId: v.id('tools'), pending: v.boolean(), others: v.union(v.number(), v.null()),
+    }))),
+  },
+  handler: async (ctx, { stackId, reject = [] }) => {
     if (!(await isAdmin(ctx))) throw new Error('Unauthorized')
-    await ctx.db.patch(args.stackId, { isLowQuality: true, updatedAt: Date.now() })
+    if (reject.length) {
+      const changed = () => new ConvexError('Stack or tool usage changed. Check the updated card and try again.')
+      if (reject.length > MAX_TOOLS) throw changed()
+      const stack = await ctx.db.get(stackId)
+      if (!stack || stack.isLowQuality) throw changed()
+      const { tools } = await visibleTools(ctx, stack)
+      const usage = await qualityUsage(ctx)
+      for (const { toolId, pending, others } of reject) {
+        const tool = tools.find(t => t.toolId === toolId)
+        if (!tool || tool.reviewStatus === 'rejected' || pending !== (tool.reviewStatus === 'pending')) throw changed()
+        const count = usage?.find(entry => entry.slug === tool.slug)?.count
+        if ((count ? count - 1 : null) !== others) throw changed()
+        await rejectCatalogTool(ctx, toolId)
+      }
+    }
+    await ctx.db.patch(stackId, { isLowQuality: true, updatedAt: Date.now() })
   },
 })
 
@@ -865,7 +933,8 @@ export const getLowQualityStacks = query({
         ).length
         return {
           _id: stack._id,
-        _creationTime: stack._creationTime,
+          _creationTime: stack._creationTime,
+          publicationHold: stack.publicationHold,
           name: stack.name,
           slug: `${stack.slug}-${stack.shortId}`,
           oneLiner: stack.oneLiner,

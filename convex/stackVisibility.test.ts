@@ -262,7 +262,7 @@ test('hidden cards match the stack page price and only expose moderation details
     description: 'More about this workflow', fixedTotal: page?.fixedTotal,
     hasUsageComponent: page?.hasUsageComponent,
   })
-  expect(card?.tools).toEqual([{ name: 'Writer', slug: 'writer', iconUrl, reviewStatus: 'pending' }])
+  expect(card?.tools).toEqual([{ toolId, name: 'Writer', slug: 'writer', iconUrl, reviewStatus: 'pending' }])
   await admin.mutation(api.admin.rejectTool, { toolId })
   expect((await admin.query(api.admin.getQualityDetails, { stackId: stack._id }))?.tools[0].reviewStatus).toBe('rejected')
 })
@@ -378,15 +378,18 @@ test('oversized project history gives a lower bound and leaves other cards intac
 })
 
 test('205 distinct tool slugs and excess bundles are bounded, including misses', async () => {
-  const { admin, owner } = await setup()
+  const { admin, owner, toolId } = await setup()
   const { _id: stackId } = await owner.mutation(api.stacks.create, {
     ...input, projects: [],
-    toolSubscriptions: Array.from({ length: 205 }, (_, i) => ({ ...subscription, toolSlug: 'tool' + i })),
+    toolSubscriptions: Array.from({ length: 205 }, (_, i) => ({ ...subscription, toolSlug: i === 204 ? 'writer' : 'tool' + i })),
     bundleSubscriptions: Array.from({ length: 30 }, (_, i) => ({ bundleSlug: 'pack' + i, tierId: 'pro' })),
   })
   const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
   console.log('205 distinct tools, 30 bundles', metrics)
   expect(metrics.ranges).toBe(51)
+  await expect(admin.mutation(api.admin.markStackLowQuality, {
+    stackId, reject: [{ toolId, pending: true, others: 0 }],
+  })).rejects.toThrow('changed')
   expect(result?.tools).toHaveLength(32)
   expect(result).toMatchObject({ toolsLimited: true, costPartial: true })
 })
@@ -577,5 +580,64 @@ test('the recovery scan reserves at most 20 stalled deletions per run', async ()
     expect(await t.run(ctx => ctx.db.query('pendingStackDeletions').first())).toBeNull()
   } finally {
     vi.useRealTimers()
+  }
+})
+
+test('one bounded usage read includes 400 stacks and deduplicates bundle and direct tools', async () => {
+  const { t, owner, admin, creatorId, toolId } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, input)
+  const args = { stackId, reject: [{ toolId, pending: true, others: 0 }] }
+  expect(await owner.query(api.admin.getQualityUsage)).toBeNull()
+  await expect(owner.mutation(api.admin.markStackLowQuality, args)).rejects.toThrow('Unauthorized')
+  await t.run(async ctx => {
+    await ctx.db.insert('bundles', {
+      name: 'Pack', slug: 'pack', shortId: 'pack', toolSlugs: ['writer'], reviewStatus: 'approved',
+      createdAt: 1, updatedAt: 1, tiers: [],
+    })
+    for (let i = 1; i < 400; i++) {
+      await ctx.db.insert('stacks', {
+        creatorId, name: 'Desk', slug: 'desk', shortId: String(i), oneLiner: 'Notes',
+        toolSubscriptions: i % 2 ? [] : [subscription, subscription],
+        bundleSubscriptions: [{ bundleSlug: 'pack', tierId: 'pro' }],
+        isLowQuality: i < 333, publicationHold: true,
+        hasUsageComponent: false, createdAt: 1, updatedAt: 1,
+      })
+    }
+  })
+  const shared = await measure(() => admin.query(api.admin.getQualityUsage))
+  expect(shared.result).toEqual([{ slug: 'writer', count: 400 }])
+  expect(shared.reads).toBe(401)
+  expect(shared.bytes).toBeLessThan(512 * 1024)
+  expect(shared.ranges).toBeLessThan(5)
+  await expect(admin.mutation(api.admin.markStackLowQuality, args)).rejects.toThrow('changed')
+  expect(await t.run(ctx => ctx.db.get(stackId))).not.toMatchObject({ isLowQuality: true })
+  const mark = await measure(() => admin.mutation(api.admin.markStackLowQuality, {
+    stackId, reject: [{ toolId, pending: true, others: 399 }],
+  }))
+  console.log('400 stacks', shared, mark)
+  expect(mark.reads).toBeLessThan(410)
+  expect(mark.bytes).toBeLessThan(512 * 1024)
+  expect(await t.run(ctx => ctx.db.get(toolId))).toMatchObject({ reviewStatus: 'rejected' })
+  expect(await t.run(ctx => ctx.db.get(stackId))).toMatchObject({ isLowQuality: true })
+  await expect(admin.mutation(api.admin.markStackLowQuality, args)).rejects.toThrow('changed')
+})
+
+test('a stale second tool rolls back the first rejection and the mark', async () => {
+  const { t, owner, admin, toolId } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, input)
+  const second = await t.run(async ctx => {
+    await ctx.db.patch(stackId, { toolSubscriptions: [subscription, { ...subscription, toolSlug: 'editor' }] })
+    return ctx.db.insert('tools', {
+      name: 'Editor', slug: 'editor', shortId: 'editor', categories: [], tiers: [],
+      reviewStatus: 'approved', createdAt: 1, updatedAt: 1,
+    })
+  })
+  for (const reviewStatus of ['approved', 'rejected'] as const) {
+    await t.run(ctx => ctx.db.patch(second, { reviewStatus }))
+    await expect(admin.mutation(api.admin.markStackLowQuality, {
+      stackId, reject: [toolId, second].map(id => ({ toolId: id, pending: true, others: 0 })),
+    })).rejects.toThrow('changed')
+    expect(await t.run(ctx => ctx.db.get(toolId))).toMatchObject({ reviewStatus: 'pending' })
+    expect(await t.run(ctx => ctx.db.get(stackId))).not.toMatchObject({ isLowQuality: true })
   }
 })
