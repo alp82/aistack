@@ -1,7 +1,7 @@
-import { useMutation, useQueries } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Check, Flag, X } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { Component, type ReactNode, useId, useState } from "react";
 import { PriceDisplay } from "@/components/PriceDisplay";
 import { categoryColor, StackIcon } from "@/features/stack-view/ui";
 import { api } from "../../../convex/_generated/api";
@@ -12,84 +12,82 @@ import {
 } from "./optimisticUpdates";
 
 const PREVIEW_LENGTH = 180;
-const legacyQueries = {
-	hidden: api.admin.getHiddenStacks,
-	flagged: api.admin.getFlaggedStacks,
-	low: api.admin.getLowQualityStacks,
+// useQueries requires a stable request map. Keep each queue's error local.
+const lists = {
+	hidden: { rows: { query: api.admin.getHiddenStacks, args: {} } },
+	flagged: { rows: { query: api.admin.getFlaggedStacks, args: {} } },
+	low: { rows: { query: api.admin.getLowQualityStacks, args: {} } },
 };
-type Queue = keyof typeof legacyQueries;
-type Page = NonNullable<FunctionReturnType<typeof api.admin.getQualityPage>>;
-type QualityStack = Pick<
-	Page["cards"][number],
-	"_id" | "name" | "slug" | "oneLiner"
-> &
-	Partial<Page["cards"][number]>;
+type Summary = NonNullable<
+	FunctionReturnType<typeof api.admin.getHiddenStacks>
+>[number] & { creatorName?: string; flagCount?: number };
+type Details = NonNullable<
+	FunctionReturnType<typeof api.admin.getQualityDetails>
+>;
 
-type PageProps = {
-	queue: Queue;
-	cursor?: string | null;
+function QualityList({
+	queue,
+	children,
+	empty,
+}: {
+	queue: keyof typeof lists;
 	empty: ReactNode;
-	children: (stack: QualityStack) => ReactNode;
-};
-
-function Unavailable({ queue }: { queue: Queue }) {
-	return (
-		<output className="font-mono text-sm text-fg-muted">
-			{{ hidden: "Hidden", flagged: "Flagged", low: "Low quality" }[queue]}{" "}
-			stacks are temporarily unavailable.
-		</output>
-	);
-}
-
-// During a web-first rollout, subscribe to the original lightweight queue only
-// when the server does not yet know the paged function.
-function LegacyQueue({ queue, children, empty }: PageProps) {
-	const { rows } = useQueries({
-		rows: { query: legacyQueries[queue], args: {} },
-	});
-	if (rows instanceof Error) return <Unavailable queue={queue} />;
+	children: (stack: Summary) => ReactNode;
+}) {
+	const [limit, setLimit] = useState(20);
+	const rows: Summary[] | Error | null | undefined = useQueries(
+		lists[queue],
+	).rows;
+	const label = { hidden: "Hidden", flagged: "Flagged", low: "Low quality" }[
+		queue
+	];
+	if (rows instanceof Error)
+		return (
+			<output className="font-mono text-sm text-fg-muted">
+				{label} stacks are temporarily unavailable.
+			</output>
+		);
 	if (!rows) return null;
-	return rows.length ? rows.map(children) : empty;
-}
-
-function QualityPage({ cursor = null, ...props }: PageProps) {
-	const { queue, children, empty } = props;
-	const [expanded, setExpanded] = useState(false);
-	const result: Page | null | undefined | Error = useQueries({
-		page: { query: api.admin.getQualityPage, args: { queue, cursor } },
-	}).page;
-	if (result instanceof Error) {
-		if (
-			cursor === null &&
-			result.message.includes("Could not find public function")
-		)
-			return <LegacyQueue {...props} />;
-		return <Unavailable queue={queue} />;
-	}
-	if (!result) return null;
-	if (!result.cards.length && !result.next)
-		return cursor === null ? empty : null;
+	if (!rows.length) return empty;
 	return (
 		<>
-			{result.cards.map(children)}
-			{result.next &&
-				(expanded ? (
-					<QualityPage {...props} cursor={result.next} />
-				) : (
-					<button
-						type="button"
-						className="cursor-pointer border-2 border-stroke-strong px-4 py-2 font-mono text-xs font-semibold text-fg-secondary hover:border-accent-lime hover:text-accent-lime"
-						aria-label={`Show more ${queue === "low" ? "low quality" : queue} stacks`}
-						onClick={() => setExpanded(true)}
-					>
-						Show more
-					</button>
-				))}
+			{rows.slice(0, limit).map(children)}
+			{limit < rows.length && (
+				<button
+					type="button"
+					className="cursor-pointer border-2 border-stroke-strong px-4 py-2 font-mono text-xs font-semibold text-fg-secondary hover:border-accent-lime hover:text-accent-lime"
+					aria-label={`Show more ${label.toLowerCase()} stacks`}
+					onClick={() => setLimit((n) => n + 20)}
+				>
+					Show more
+				</button>
+			)}
 		</>
 	);
 }
 
-function QualityStackDetails({ stack }: { stack: QualityStack }) {
+// A missing function during rollout or one failed detail query must leave
+// the list summary and moderation controls usable.
+class CardBoundary extends Component<{ stack: Summary; children: ReactNode }> {
+	state = { failed: false };
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+	render() {
+		return this.state.failed ? (
+			<QualityStackDetails stack={this.props.stack} />
+		) : (
+			this.props.children
+		);
+	}
+}
+
+function CardDetails({ stack }: { stack: Summary }) {
+	const details = useQuery(api.admin.getQualityDetails, { stackId: stack._id });
+	return <QualityStackDetails stack={{ ...stack, ...details }} />;
+}
+
+function QualityStackDetails({ stack }: { stack: Summary & Partial<Details> }) {
 	const [expanded, setExpanded] = useState(false);
 	const descriptionId = useId();
 	const text = [stack.oneLiner, stack.description].filter(Boolean).join("\n");
@@ -125,7 +123,7 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 						{stack.flagCount} {stack.flagCount === 1 ? "report" : "reports"}
 					</span>
 				)}
-				{/* Older backends only return the name and one-liner. */}
+
 				{stack.projectCount != null && (
 					<div className="flex w-full items-center gap-3 font-mono text-xs text-fg-secondary sm:w-auto">
 						{stack.fixedTotal ? (
@@ -139,6 +137,7 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 						) : (
 							"Cost unknown"
 						)}
+						{stack.costPartial && <span>Partial cost</span>}
 						<span className="border-l border-stroke-subtle pl-3">
 							{stack.projectCount}
 							{stack.projectCountLimited ? "+" : ""}{" "}
@@ -167,6 +166,11 @@ function QualityStackDetails({ stack }: { stack: QualityStack }) {
 				>
 					{expanded ? "Show less" : "Show more"}
 				</button>
+			)}
+			{stack.toolsLimited && (
+				<p className="mt-3 font-mono text-xs text-fg-muted">
+					{stack.tools?.length}+ tools
+				</p>
 			)}
 			{stack.tools?.length === 0 && (
 				<p className="mt-3 font-mono text-xs text-fg-muted">No tools listed</p>
@@ -244,7 +248,7 @@ export function AdminQualityTab() {
 				<h2 className="mb-6 text-2xl font-bold text-fg-primary">
 					Hidden stacks
 				</h2>
-				<QualityPage
+				<QualityList
 					queue="hidden"
 					empty={
 						<p className="font-mono text-sm text-fg-muted">
@@ -257,7 +261,9 @@ export function AdminQualityTab() {
 							key={stack._id}
 							className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 						>
-							<QualityStackDetails stack={stack} />
+							<CardBoundary stack={stack}>
+								<CardDetails stack={stack} />
+							</CardBoundary>
 							<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
 								<button
 									type="button"
@@ -280,7 +286,7 @@ export function AdminQualityTab() {
 							</div>
 						</div>
 					)}
-				</QualityPage>
+				</QualityList>
 			</section>
 			{/* Flagged Stacks Section */}
 			<section className="py-12 sm:py-16">
@@ -293,7 +299,7 @@ export function AdminQualityTab() {
 					</div>
 
 					<div className="space-y-5">
-						<QualityPage
+						<QualityList
 							queue="flagged"
 							empty={
 								<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
@@ -308,7 +314,9 @@ export function AdminQualityTab() {
 									key={stack._id}
 									className="border-2 border-orange-400/40 bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 								>
-									<QualityStackDetails stack={stack} />
+									<CardBoundary stack={stack}>
+										<CardDetails stack={stack} />
+									</CardBoundary>
 									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
 										<button
 											type="button"
@@ -337,7 +345,7 @@ export function AdminQualityTab() {
 									</div>
 								</div>
 							)}
-						</QualityPage>
+						</QualityList>
 					</div>
 				</div>
 			</section>
@@ -353,7 +361,7 @@ export function AdminQualityTab() {
 					</div>
 
 					<div className="space-y-5">
-						<QualityPage
+						<QualityList
 							queue="low"
 							empty={
 								<div className="border-2 border-dashed border-stroke-subtle px-4 py-12 text-center">
@@ -368,7 +376,9 @@ export function AdminQualityTab() {
 									key={stack._id}
 									className="border-2 border-stroke-strong bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 								>
-									<QualityStackDetails stack={stack} />
+									<CardBoundary stack={stack}>
+										<CardDetails stack={stack} />
+									</CardBoundary>
 									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
 										<button
 											type="button"
@@ -385,7 +395,7 @@ export function AdminQualityTab() {
 									</div>
 								</div>
 							)}
-						</QualityPage>
+						</QualityList>
 					</div>
 				</div>
 			</section>

@@ -256,60 +256,38 @@ test('hidden cards match the stack page price and only expose moderation details
   expect(await owner.query(api.admin.getHiddenStacks)).toBeNull()
   const page = await admin.query(api.stacks.getBySlug, { slug: stack.slug })
   expect(page?.fixedTotal?.amount).toBe(20)
-  const card = (await admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null }))?.cards[0]
+  const card = await admin.query(api.admin.getQualityDetails, { stackId: stack._id })
   expect(card).toMatchObject({
-    slug: stack.slug, creatorName: 'Sam Rivera', avatarUrl, projectCount: 1,
+    creatorName: 'Sam Rivera', avatarUrl, projectCount: 1,
     description: 'More about this workflow', fixedTotal: page?.fixedTotal,
     hasUsageComponent: page?.hasUsageComponent,
   })
   expect(card?.tools).toEqual([{ name: 'Writer', slug: 'writer', iconUrl, reviewStatus: 'pending' }])
   await admin.mutation(api.admin.rejectTool, { toolId })
-  expect((await admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null }))?.cards[0].tools[0].reviewStatus).toBe('rejected')
+  expect((await admin.query(api.admin.getQualityDetails, { stackId: stack._id }))?.tools[0].reviewStatus).toBe('rejected')
 })
 
 test('hidden cards handle missing catalog rows, plans, pictures and projects', async () => {
   const { owner, admin } = await setup()
-  await owner.mutation(api.stacks.create, {
+  const stack = await owner.mutation(api.stacks.create, {
     ...input, projects: [],
     toolSubscriptions: [{ ...subscription, toolSlug: 'gone', price: { pricingType: 'fixed' } }],
   })
-  const card = (await admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null }))?.cards[0]
+  const card = await admin.query(api.admin.getQualityDetails, { stackId: stack._id })
   expect(card?.tools).toEqual([{ name: 'gone', slug: 'gone' }])
   expect(card?.projectCount).toBe(0)
   expect(card?.fixedTotal).toBeUndefined()
   expect(card?.avatarUrl).toBeUndefined()
 })
 
-test('flagged and low quality queues keep the same card details and report counts', async () => {
+test('card details require admin access and strip markup even with invalid entities', async () => {
   const { t, owner, admin } = await setup()
-  const { _id: stackId } = await owner.mutation(api.stacks.create, { ...input, description: 'Details' })
-  const card = (await admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null }))?.cards[0]
-  await t.run(async ctx => {
-    await ctx.db.insert('stackFlags', { stackId, userId: 'one', createdAt: 20 })
-    await ctx.db.insert('stackFlags', { stackId, userId: 'two', createdAt: 10 })
-  })
-  expect(await owner.query(api.admin.getFlaggedStacks)).toBeNull()
-  expect(await admin.query(api.admin.getFlaggedStacks)).toMatchObject([{ flagCount: 2, firstFlaggedAt: 10 }])
-  expect((await admin.query(api.admin.getQualityPage, { queue: 'flagged', cursor: null }))?.cards)
-    .toMatchObject([{ ...card, flagCount: 2 }])
-  await admin.mutation(api.admin.markStackLowQuality, { stackId })
-  expect(await admin.query(api.admin.getFlaggedStacks)).toEqual([])
-  expect(await owner.query(api.admin.getLowQualityStacks)).toBeNull()
-  expect((await admin.query(api.admin.getQualityPage, { queue: 'low', cursor: null }))?.cards)
-    .toMatchObject([{ ...card, flagCount: 2 }])
-})
-
-test('quality pages are admin-only and never return markup for invalid entities', async () => {
-  const { t, owner, admin } = await setup()
-  await owner.mutation(api.stacks.create, {
+  const { _id: stackId } = await owner.mutation(api.stacks.create, {
     ...input, description: '<p><a href="https://example.org">Text</a> &#1114112; &#xD800;</p>',
   })
-  for (const queue of ['hidden', 'flagged', 'low'] as const) {
-    expect(await t.query(api.admin.getQualityPage, { queue, cursor: null })).toBeNull()
-    expect(await owner.query(api.admin.getQualityPage, { queue, cursor: null })).toBeNull()
-  }
-  const page = await admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null })
-  expect(page?.cards[0].description).toBe('Text � �')
+  expect(await t.query(api.admin.getQualityDetails, { stackId })).toBeNull()
+  expect(await owner.query(api.admin.getQualityDetails, { stackId })).toBeNull()
+  expect((await admin.query(api.admin.getQualityDetails, { stackId }))?.description).toBe('Text � �')
 })
 
 async function measure<T>(read: () => Promise<T>) {
@@ -326,7 +304,7 @@ async function measure<T>(read: () => Promise<T>) {
   }
 }
 
-test('332 low quality stacks load 20 at a time with shared lookups and bounded project reads', async () => {
+test('332 low quality stacks keep the list light and details isolated per card', async () => {
   const { t, admin, creatorId } = await setup()
   const toolSubscriptions = [{ ...subscription, toolSlug: String(subscription.toolSlug) }]
   await t.run(async ctx => {
@@ -345,8 +323,7 @@ test('332 low quality stacks load 20 at a time with shared lookups and bounded p
     })
   })
   const bundle = { bundleSlug: 'pack', tierId: 'pro' }
-  // Split fixture writes across transactions. The newest page shares a creator,
-  // while the following page exercises a different creator per stack.
+  // Split the 50 KiB project writes across two transactions.
   for (const start of [0, 166]) {
     await t.run(async ctx => {
       for (let i = start; i < start + 166; i++) {
@@ -365,31 +342,22 @@ test('332 low quality stacks load 20 at a time with shared lookups and bounded p
       }
     })
   }
-  const read = (cursor: string | null) => admin.query(api.admin.getQualityPage, { queue: 'low', cursor })
-  const { result, ...metrics } = await measure(() => read(null))
-  console.log('332 low quality stacks, first page', metrics)
-  expect(metrics.ranges).toBe(53)
-  expect(metrics.reads).toBe(52)
-  expect(metrics.bytes).toBeLessThan(2 * 1024 * 1024)
-  expect(result?.cards).toHaveLength(20)
-  expect(result?.cards[0]).toMatchObject({ fixedTotal: { amount: 40 }, projectCount: 1, projectCountLimited: false })
-  expect(result?.next).toBeTruthy()
-  const { result: second, ...distinct } = await measure(() => read(result!.next))
-  console.log('332 low quality stacks, distinct creators', distinct)
-  expect(distinct.ranges).toBe(72)
-  expect(distinct.reads).toBe(71)
-  expect(distinct.bytes).toBeLessThan(2 * 1024 * 1024)
-  expect(second?.cards[0].slug).toBe('desk-311')
-  const legacy = await measure(() => admin.query(api.admin.getLowQualityStacks))
-  expect(legacy.result).toHaveLength(332)
-  expect(legacy.bytes).toBeLessThan(2 * 1024 * 1024)
-  await admin.mutation(api.admin.unmarkStackLowQuality, { stackId: second!.cards[0]._id })
-  expect((await read(result!.next))?.cards[0].slug).toBe('desk-310')
+  const list = await measure(() => admin.query(api.admin.getLowQualityStacks))
+  expect(list.result).toHaveLength(332)
+  expect(list.bytes).toBeLessThan(2 * 1024 * 1024)
+  const stackId = list.result![0]._id
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('332 low quality stacks, one card', metrics)
+  expect(metrics.ranges).toBe(14)
+  expect(metrics.reads).toBe(14)
+  expect(metrics.bytes).toBeLessThan(64 * 1024)
+  expect(result).toMatchObject({ fixedTotal: { amount: 40 }, costPartial: false, projectCount: 1, projectCountLimited: false })
+  expect(result?.tools).toHaveLength(10)
 }, 15000)
 
 test('oversized project history gives a lower bound and leaves other cards intact', async () => {
   const { t, owner, admin, creatorId } = await setup()
-  await owner.mutation(api.stacks.create, input)
+  const other = await owner.mutation(api.stacks.create, input)
   const { _id: stackId } = await owner.mutation(api.stacks.create, { ...input, projects: [] })
   for (let batch = 0; batch < 3; batch++) {
     await t.run(async ctx => {
@@ -401,35 +369,24 @@ test('oversized project history gives a lower bound and leaves other cards intac
       }
     })
   }
-  const { result, bytes } = await measure(() => admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor: null }))
-  expect(bytes).toBeLessThan(2 * 1024 * 1024)
-  expect(result?.cards).toMatchObject([
-    { projectCount: 2, projectCountLimited: true },
-    { projectCount: 1, projectCountLimited: false },
-  ])
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('33 huge projects', metrics)
+  expect(metrics.bytes).toBeLessThan(2 * 1024 * 1024)
+  expect(result).toMatchObject({ projectCount: 2, projectCountLimited: true })
+  expect(await admin.query(api.admin.getQualityDetails, { stackId: other._id }))
+    .toMatchObject({ projectCount: 1, projectCountLimited: false })
 })
 
-test('approving and marking on later pages preserve queue totals and ordering', async () => {
-  const { t, owner, admin } = await setup()
-  const stacks = []
-  for (let i = 0; i < 22; i++) stacks.push(await owner.mutation(api.stacks.create, input))
-  const hidden = (cursor: string | null) => admin.query(api.admin.getQualityPage, { queue: 'hidden', cursor })
-  const first = await hidden(null)
-  expect(first?.cards).toHaveLength(20)
-  expect(await admin.query(api.admin.getQualityTabCount)).toBe(22)
-  const second = await hidden(first!.next)
-  expect(second?.cards.map(card => card._id)).toEqual([stacks[1]._id, stacks[0]._id])
-  for (const stack of stacks) {
-    await admin.mutation(api.admin.approveStack, { stackId: stack._id })
-    await t.run(ctx => ctx.db.insert('stackFlags', { stackId: stack._id, userId: 'one', createdAt: 1 }))
-  }
-  expect((await hidden(null))?.cards).toEqual([])
-  const flagged = (cursor: string | null) => admin.query(api.admin.getQualityPage, { queue: 'flagged', cursor })
-  const page = await flagged(null)
-  const more = await flagged(page!.next)
-  expect(more?.cards).toHaveLength(2)
-  await admin.mutation(api.admin.markStackLowQuality, { stackId: more!.cards[0]._id })
-  await admin.mutation(api.admin.dismissStackFlags, { stackId: more!.cards[1]._id })
-  expect(await admin.query(api.admin.getQualityTabCount)).toBe(20)
-  expect((await flagged(page!.next))?.cards).toEqual([])
+test('205 distinct tool slugs and excess bundles are bounded, including misses', async () => {
+  const { admin, owner } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, {
+    ...input, projects: [],
+    toolSubscriptions: Array.from({ length: 205 }, (_, i) => ({ ...subscription, toolSlug: 'tool' + i })),
+    bundleSubscriptions: Array.from({ length: 30 }, (_, i) => ({ bundleSlug: 'pack' + i, tierId: 'pro' })),
+  })
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('205 distinct tools, 30 bundles', metrics)
+  expect(metrics.ranges).toBe(51)
+  expect(result?.tools).toHaveLength(32)
+  expect(result).toMatchObject({ toolsLimited: true, costPartial: true })
 })

@@ -29,12 +29,6 @@ const stack = (id: string, created: number) => ({
 	slug: id,
 	oneLiner: "Test stack",
 	creatorName: "Owner",
-	avatarUrl: undefined,
-	description: "Details",
-	tools: [],
-	projectCount: 2,
-	fixedTotal: undefined,
-	hasUsageComponent: false,
 	flagCount: 2,
 	firstFlaggedAt: 100,
 });
