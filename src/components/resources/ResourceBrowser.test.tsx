@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -138,6 +139,42 @@ describe("ResourceBrowser", () => {
 		).toBeNull();
 		expect(screen.getByLabelText(label)).toHaveValue("draft");
 		expect(mockState.mutation).not.toHaveBeenCalled();
+	});
+
+	it("Escape on the file button dismisses only the confirmation, then Escape closes Files", () => {
+		mockState.context = twoResourceContext;
+		function Files() {
+			const [open, setOpen] = useState(true);
+			return open ? (
+				<ResourceBrowserDialog
+					open
+					onClose={() => setOpen(false)}
+					target={{ kind: "stack", id: stackId }}
+					initialSelection={{
+						stableKey: "claude-code:rule:CLAUDE.md",
+						fileName: "CLAUDE.md",
+					}}
+				/>
+			) : null;
+		}
+		render(<Files />);
+		const label = /Content of CLAUDE\.md/i;
+		fireEvent.change(screen.getByLabelText(label), {
+			target: { value: "draft" },
+		});
+		const file = screen.getByRole("button", { name: "rules.mdc" });
+		file.focus();
+		fireEvent.click(file);
+		expect(screen.getAllByRole("dialog")).toHaveLength(2);
+		expect(file).toHaveFocus();
+		fireEvent.keyDown(file, { key: "Escape" });
+		expect(screen.getByRole("dialog")).toHaveAccessibleName("Files");
+		expect(screen.getByLabelText(label)).toHaveValue("draft");
+		expect(mockState.mutation).not.toHaveBeenCalled();
+
+		file.blur();
+		fireEvent.keyDown(document.body, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	it("ConfirmSwitchDialog: Discard drops the draft and switches to the new file", () => {
