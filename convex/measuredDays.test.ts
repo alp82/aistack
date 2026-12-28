@@ -3,8 +3,9 @@ import { dayFingerprint } from '@aistack/workflow-rules'
 import { convexTest } from 'convex-test'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { api, internal } from './_generated/api'
+import { internalMutation } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
-import type { Infer } from 'convex/values'
+import { type Infer, v } from 'convex/values'
 import schema, { MeasuredPayload } from './schema'
 import { publishMeasuredSync, sha256Hex } from './httpCli'
 import { FULL_CLI_TOKEN_SCOPES } from './lib/cliScopes'
@@ -1331,4 +1332,96 @@ test('deleting a stack fences auto-sync immediately and drains measured history 
       expect(await ctx.db.query(table).first(), table).toBeNull()
     }
   })
+})
+
+test('stalled deletion survives a failed counter update and resumes after repair', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers()
+  const t = convexTest(schema, modules)
+  const { stackId } = await seedStack(t)
+  const day = await t.run(ctx => ctx.db.insert('measuredDays', {
+    stackId, date: '2026-08-28', capturedAt: NOW, receivedAt: NOW, usage: usageDay(),
+    aggregateVersion: 'measured-days/v1', fingerprint: 'day', modelIdsCounted: true,
+  }))
+  const owner = t.withIdentity(IDENTITY)
+  await owner.mutation(api.stackDeletion.remove, { stackId })
+  // Run the failing job directly so its application error is observable.
+  vi.clearAllTimers()
+  const cleanup = () => t.mutation(internal.stackDeletion.cleanup, { stackId })
+  await expect(cleanup()).rejects.toThrow('underflow')
+  await owner.mutation(api.stackDeletion.remove, { stackId })
+  expect(await t.run(ctx => ctx.db.get(day))).not.toBeNull()
+  const pending = () => t.run(ctx => ctx.db.query('pendingStackDeletions').unique())
+  expect(await pending()).toMatchObject({ stackId })
+  const resume = () => t.mutation(internal.stackDeletion.resumeStalled, {})
+  expect(await resume()).toBe(0)
+  vi.setSystemTime(Date.now() + 10 * 60_000)
+  expect(await resume()).toBe(1)
+  vi.clearAllTimers()
+  await expect(cleanup()).rejects.toThrow('underflow')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    await t.run(ctx => ctx.db.insert('measuredModelCounts', { model: 'claude-haiku-4-5', days: 1 }))
+    expect(await resume()).toBe(1)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(stackId))
+    expect(await resume()).toBe(0)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    await cleanup()
+    expect(await pending()).toBeNull()
+    expect(await t.run(ctx => ctx.db.get(day))).toBeNull()
+    expect(await t.run(ctx => ctx.db.query('measuredModelCounts').first())).toBeNull()
+  } finally {
+    log.mockRestore()
+  }
+})
+
+// The rate check runs after bearer validation and before the destination read.
+// Simulate deletion committing at that boundary, using the real HTTP actions.
+function duringRequest(removeToken: boolean) {
+  return convexTest(schema, {
+    ...modules,
+    './rateLimit.ts': async () => ({
+      checkRateLimit: internalMutation({
+        args: { key: v.string() },
+        handler: async ctx => {
+          const token = await ctx.db.query('cliTokens').unique()
+          if (!token?.stackId) throw new Error('Expected one bound test token')
+          await ctx.db.delete(token.stackId)
+          if (removeToken) await ctx.db.delete(token._id)
+          return { allowed: true }
+        },
+      }),
+    }),
+  })
+}
+
+test.each(['sync', 'sync-manifest', 'auto-sync'])('%s returns the usual 401 when cleanup removes a validated token', async path => {
+  const t = duringRequest(true)
+  const { stackId } = await seedStack(t)
+  await seedToken(t, 'machine', stackId)
+  const send = () => t.fetch(`/api/cli/${path}`, {
+    headers: { Authorization: 'Bearer machine' },
+    ...(path === 'sync-manifest' ? {} : {
+      method: 'POST',
+      body: JSON.stringify(path === 'sync' ? { payloads: [payload()], trigger: 'auto' } : { enabled: true }),
+    }),
+  })
+  const racing = await send()
+  expect(racing.status).toBe(401)
+  const fresh = await send()
+  expect(fresh.status).toBe(401)
+  expect(await racing.json()).toEqual(await fresh.json())
+})
+
+test('in-flight restore cannot switch to another stack on deletion', async () => {
+  const t = duringRequest(false)
+  const { stackId } = await seedStack(t)
+  await t.withIdentity(IDENTITY).mutation(api.stacks.create, {
+    name: 'Other', oneLiner: 'Other files', toolSubscriptions: [],
+  })
+  await seedToken(t, 'machine', stackId)
+  const result = await t.fetch('/api/cli/stacks', { headers: { Authorization: 'Bearer machine' } })
+  expect(result.status).toBe(409)
+  expect(await result.json()).toMatchObject({ error: expect.stringContaining('login') })
 })

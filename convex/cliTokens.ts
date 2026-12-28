@@ -1,7 +1,22 @@
 import { rangeDates, totalOfTokens } from '@aistack/workflow-rules'
 import { internalMutation, internalQuery, mutation, query } from './_generated/server'
-import { v } from 'convex/values'
+import type { QueryCtx } from './_generated/server'
+import type { Id } from './_generated/dataModel'
+import { ConvexError, v } from 'convex/values'
 import { CliTokenScope } from './lib/cliScopes'
+
+// A token can disappear after HTTP validation but before a sync transaction.
+const missingToken = 'CLI_TOKEN_MISSING' as const
+
+export async function requireCliToken(ctx: QueryCtx, tokenId: Id<'cliTokens'>) {
+  const token = await ctx.db.get(tokenId)
+  if (!token) throw new ConvexError({ code: missingToken })
+  return token
+}
+
+export function isMissingCliToken(error: unknown) {
+  return error instanceof ConvexError && error.data?.code === missingToken
+}
 
 /**
  * The stored shape of a validated bearer, shared by both lookup paths.

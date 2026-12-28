@@ -322,3 +322,105 @@ test('deleting a marked stack keeps the profile hidden and blocks both tool subm
     vi.useRealTimers()
   }
 })
+
+test('deleting the only held stack keeps the profile and creator views private until publication', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner, creatorId, admin, toolId } = await setup()
+    const { _id: stackId } = await owner.mutation(api.stacks.create, input)
+    const profile = () => t.query(api.creators.getByHandle, { handle: 'writer' })
+    const view = () => t.mutation(api.views.record, {
+      targetKind: 'creator', targetId: creatorId, visitorHash: 'guest', rateKey: 'test', referrerBucket: 'direct',
+    })
+    expect(await profile()).toBeNull()
+    await owner.mutation(api.stackDeletion.remove, { stackId })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await profile()).toBeNull()
+    expect(await view()).toEqual({ counted: false })
+    expect(await owner.query(api.creators.getByHandle, { handle: 'writer' })).not.toBeNull()
+    await owner.mutation(api.stacks.create, input)
+    expect(await profile()).toBeNull()
+    await admin.mutation(api.admin.approveTool, { toolId })
+    expect(await profile()).not.toBeNull()
+    expect(await view()).toEqual({ counted: true })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a late callback cannot recreate a deleted stack, but a fresh attempt with the same picks can', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner, admin, toolId } = await setup()
+    await admin.mutation(api.admin.approveTool, { toolId })
+    const save = (attemptId: string) => owner.mutation(api.stacks.create, {
+      ...input, expectedStackCount: 0, attemptId,
+    })
+    const [first, retry] = await Promise.all([save('same'), save('same')])
+    expect(retry).toEqual(first)
+    await owner.mutation(api.stackDeletion.remove, { stackId: first._id })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    await expect(save('same')).rejects.toThrow('deleted')
+    expect(await t.query(api.stacks.listPublic)).toEqual([])
+    expect(await t.run(ctx => ctx.db.query('activityEvents').first())).toBeNull()
+    const next = await save('new')
+    expect(next._id).not.toEqual(first._id)
+    await expect(save('same')).rejects.toThrow('deleted')
+    expect(await owner.query(api.stacks.listMine)).toHaveLength(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('retained marks honor measured usage and only an explicit replacement unmark clears the restriction', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner, creatorId, admin, toolId } = await setup()
+    await admin.mutation(api.admin.approveTool, { toolId })
+    const marked = await owner.mutation(api.stacks.create, input)
+    const good = await owner.mutation(api.stacks.create, input)
+    await t.run(ctx => ctx.db.insert('measuredDays', {
+      stackId: good._id, date: '2026-08-28', capturedAt: 1, receivedAt: 1,
+      aggregateVersion: 'measured-days/v1', fingerprint: 'one', usage: { harnesses: [] },
+    }))
+    await admin.mutation(api.admin.markStackLowQuality, { stackId: marked._id })
+    expect(await owner.query(api.tools.canSubmit)).toBe(true)
+    await owner.mutation(api.stackDeletion.remove, { stackId: marked._id })
+    expect(await owner.query(api.tools.canSubmit)).toBe(true)
+    expect(await owner.query(api.tools.checkDraft, { name: 'New', categories: [], tiers: [] })).toBeNull()
+    await owner.mutation(api.stackDeletion.remove, { stackId: good._id })
+    expect(await owner.query(api.tools.canSubmit)).toBe(false)
+    const replacement = await owner.mutation(api.stacks.create, input)
+    expect(await t.query(api.stacks.getBySlug, { slug: replacement.slug })).toBeNull()
+    await admin.mutation(api.admin.unmarkStackLowQuality, { stackId: replacement._id })
+    expect((await t.run(ctx => ctx.db.get(creatorId)))?.deletedMarkedStack).toBeUndefined()
+    expect(await owner.query(api.tools.canSubmit)).toBe(true)
+    await admin.mutation(api.admin.approveStack, { stackId: replacement._id })
+    const next = await owner.mutation(api.stacks.create, input)
+    expect(await t.query(api.stacks.getBySlug, { slug: next.slug })).not.toBeNull()
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('the recovery scan reserves at most 20 stalled deletions per run', async () => {
+  vi.useFakeTimers()
+  try {
+    const { t, owner } = await setup()
+    for (let i = 0; i < 21; i++) {
+      const { _id: stackId } = await owner.mutation(api.stacks.create, input)
+      await owner.mutation(api.stackDeletion.remove, { stackId })
+    }
+    vi.clearAllTimers()
+    vi.setSystemTime(Date.now() + 10 * 60_000)
+    const resume = () => t.mutation(internal.stackDeletion.resumeStalled, {})
+    expect(await resume()).toBe(20)
+    expect(await resume()).toBe(1)
+    expect(await resume()).toBe(0)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await t.run(ctx => ctx.db.query('pendingStackDeletions').first())).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})

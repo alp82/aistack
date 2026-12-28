@@ -70,7 +70,11 @@ export function Dialog({
 					/>
 					<div
 						role="dialog"
-						onKeyDown={(e) => e.key === "Escape" && onClose()}
+						onKeyDown={(e) => {
+							if (e.key !== "Escape") return;
+							e.stopPropagation();
+							onClose();
+						}}
 						aria-modal="true"
 						aria-label={ariaLabel}
 						aria-labelledby={title ? titleId : undefined}

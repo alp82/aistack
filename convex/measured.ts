@@ -1,3 +1,4 @@
+import { requireCliToken } from './cliTokens'
 import { isPublicStack, releaseHold } from './lib/stackVisibility'
 import {
   foldUsageDays,
@@ -1923,8 +1924,7 @@ export const publishForToken = internalMutation({
       throw new Error('Each payload must name a distinct harness')
     }
 
-    const token = await ctx.db.get(args.tokenId)
-    if (!token) throw new Error('Token not found')
+    const token = await requireCliToken(ctx, args.tokenId)
     if (!token.stackId) {
       throw new Error(
         'This machine is not linked to a stack. Run `npx @use-aistack/cli@latest login` again to pick one.'
@@ -2237,8 +2237,7 @@ async function stackAndMachineForToken(
   ctx: QueryCtx,
   tokenId: Id<'cliTokens'>
 ): Promise<{ stack: Doc<'stacks'>; machine: string | undefined }> {
-  const token = await ctx.db.get(tokenId)
-  if (!token) throw new Error('Token not found')
+  const token = await requireCliToken(ctx, tokenId)
   if (!token.stackId) {
     throw new Error(
       'This machine is not linked to a stack. Run `npx @use-aistack/cli@latest login` again to pick one.'

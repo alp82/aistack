@@ -22,6 +22,7 @@ vi.mock("@/lib/useMediaQuery", () => ({
 }));
 
 import { ResourceBrowser } from "./ResourceBrowser";
+import { ResourceBrowserDialog } from "./ResourceBrowserDialog";
 
 const stackId = "stack_1" as unknown as Id<"stacks">;
 
@@ -107,6 +108,36 @@ describe("ResourceBrowser", () => {
 			/Content of CLAUDE\.md/i,
 		) as HTMLTextAreaElement;
 		expect(textareaAfter.value).toBe("draft");
+	});
+
+	it("Escape cancels only the nested file switch and preserves the draft", () => {
+		mockState.context = twoResourceContext;
+		const close = vi.fn();
+		render(
+			<ResourceBrowserDialog
+				open
+				onClose={close}
+				target={{ kind: "stack", id: stackId }}
+				initialSelection={{
+					stableKey: "claude-code:rule:CLAUDE.md",
+					fileName: "CLAUDE.md",
+				}}
+			/>,
+		);
+		const label = /Content of CLAUDE\.md/i;
+		fireEvent.change(screen.getByLabelText(label), {
+			target: { value: "draft" },
+		});
+		fireEvent.click(screen.getByText("rules.mdc"));
+		const cancel = screen.getByRole("button", { name: /cancel/i });
+		cancel.focus();
+		fireEvent.keyDown(cancel, { key: "Escape" });
+		expect(close).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole("dialog", { name: /unsaved changes/i }),
+		).toBeNull();
+		expect(screen.getByLabelText(label)).toHaveValue("draft");
+		expect(mockState.mutation).not.toHaveBeenCalled();
 	});
 
 	it("ConfirmSwitchDialog: Discard drops the draft and switches to the new file", () => {

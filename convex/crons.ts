@@ -3,6 +3,8 @@ import { internal } from './_generated/api'
 
 const crons = cronJobs()
 
+crons.interval('resume-stalled-stack-deletions', { minutes: 5 }, internal.stackDeletion.resumeStalled)
+
 // Nightly orphan icon-storage GC. Deletes blobs not referenced by any
 // tools/models/bundles row that are at least 24h old.
 crons.daily(

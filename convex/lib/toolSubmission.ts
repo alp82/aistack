@@ -26,12 +26,12 @@ export async function submissionBlock(ctx: QueryCtx, userId: string, path: 'stan
   if (await isAdmin(ctx)) return null
   const creator = userId && await ctx.db.query('creators')
     .withIndex('by_userId', (q) => q.eq('userId', userId)).first()
-  if (creator && creator.deletedMarkedStack) return MARKED_STACK_MESSAGE
   const stacks = creator ? await ctx.db.query('stacks')
     .withIndex('by_creatorId', (q) => q.eq('creatorId', creator._id)).collect() : []
-  if (!stacks.length) return path === 'draft' ? null : 'Create a stack before submitting a new tool.'
-  if (!stacks.some(stack => stack.isLowQuality)) return null
-  return (await hasMeasuredUsage(ctx, stacks.filter(stack => !stack.isLowQuality))) ? null : MARKED_STACK_MESSAGE
+  if ((creator && creator.deletedMarkedStack) || stacks.some(stack => stack.isLowQuality)) {
+    return (await hasMeasuredUsage(ctx, stacks.filter(stack => !stack.isLowQuality))) ? null : MARKED_STACK_MESSAGE
+  }
+  return !stacks.length && path === 'standalone' ? 'Create a stack before submitting a new tool.' : null
 }
 
 function validWebsite(url: string) {

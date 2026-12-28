@@ -827,3 +827,28 @@ describe('the sync manifest route (#307)', () => {
     expect(parseMeasuredDays(wire)).toEqual({ ok: true, value: wire })
   })
 })
+
+test('restore reads the bound stack, with first-stack fallback only for old unbound tokens', async () => {
+  const t = convexTest(schema, modules)
+  const creatorId = await seedCreator(t)
+  await seedStack(t, creatorId)
+  const next = await t.withIdentity(IDENTITY).mutation(api.stacks.create, {
+    name: 'Second', oneLiner: 'Second destination', toolSubscriptions: [],
+  })
+  await seedToken(t, 'bound', { stackId: next._id })
+  await seedToken(t, 'legacy')
+  const restore = async (token: string) => {
+    const response = await t.fetch('/api/cli/stacks', { headers: { Authorization: `Bearer ${token}` } })
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+  expect(await restore('bound')).toMatchObject({ name: 'Second' })
+  expect(await restore('legacy')).toMatchObject({ name: 'Main Stack' })
+  const other = await t.run(ctx => ctx.db.insert('creators', {
+    name: 'Other', slug: 'other', userId: 'other', verified: false,
+    personalPages: [], projectPages: [], createdAt: Date.now(),
+  }))
+  await t.run(ctx => ctx.db.patch(next._id, { creatorId: other }))
+  const transferred = await t.fetch('/api/cli/stacks', { headers: { Authorization: 'Bearer bound' } })
+  expect(transferred.status).toBe(409)
+})

@@ -897,6 +897,7 @@ const TierPricing = v.object({
 
 export default defineSchema({
   creators: defineTable({
+    profileHold: v.optional(v.literal(true)),
     deletedMarkedStack: v.optional(v.literal(true)),
     name: v.string(),
     slug: v.string(),
@@ -966,6 +967,21 @@ export default defineSchema({
     .index('by_slug', ['slug'])
     .index('by_shortId', ['shortId'])
     .index('by_reviewStatus', ['reviewStatus']),
+
+  // The result id survives deletion to distinguish a late retry from a new stack.
+  stackCreationReceipts: defineTable({
+    creatorId: v.id('creators'),
+    attemptId: v.string(),
+    stackId: v.id('stacks'),
+  }).index('by_creator_attempt', ['creatorId', 'attemptId']),
+
+  pendingStackDeletions: defineTable({
+    stackId: v.id('stacks'),
+    retryAt: v.number(),
+    retries: v.number(),
+  })
+    .index('by_stack', ['stackId'])
+    .index('by_retryAt', ['retryAt']),
 
   stacks: defineTable({
     name: v.string(),
@@ -1066,6 +1082,7 @@ export default defineSchema({
     // one is on-but-never-fired, which is the state an unupgraded CLI leaves.
     lastAutoSyncAt: v.optional(v.number()),
     publicationHold: v.optional(v.literal(true)),
+    inheritedQualityMark: v.optional(v.literal(true)),
     isLowQuality: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
