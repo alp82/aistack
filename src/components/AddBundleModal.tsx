@@ -1,6 +1,6 @@
 import { useMutation } from "convex/react";
 import { Check, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import {
 	IconUploadField,
 	type IconValue,
@@ -11,6 +11,7 @@ import {
 } from "@/components/forms/tierForm";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ReviewSave } from "./admin/AdminActions";
 import { Dialog } from "./ui/Dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -59,6 +60,9 @@ export function AddBundleForm({
 	isAdmin,
 }: AddBundleFormProps) {
 	const createBundle = useMutation(api.bundles.create);
+	const nameId = useId();
+	const websiteId = useId();
+	const review = useContext(ReviewSave);
 	const updateBundleAdmin = useMutation(api.admin.updateBundleFull);
 	const isEditMode = !!editBundle;
 
@@ -152,6 +156,7 @@ export function AddBundleForm({
 
 		setError("");
 		setSaving(true);
+		review?.saving(true);
 
 		const formattedTiers =
 			showDetails || isEditMode
@@ -176,6 +181,7 @@ export function AddBundleForm({
 					iconStorageId: iconValue?.iconStorageId,
 					tiers: formattedTiers,
 				});
+
 				onBundleUpdated?.(editBundle._id);
 			} else {
 				const bundleId = await createBundle({
@@ -187,6 +193,7 @@ export function AddBundleForm({
 				onBundleCreated(bundleId, name.trim());
 			}
 		} catch (err) {
+			review?.failed(err);
 			let errorMessage = isEditMode
 				? "Failed to update bundle"
 				: "Failed to create bundle";
@@ -197,6 +204,7 @@ export function AddBundleForm({
 			setError(errorMessage);
 		} finally {
 			setSaving(false);
+			review?.saving(false);
 		}
 	};
 
@@ -221,7 +229,7 @@ export function AddBundleForm({
 
 			<form onSubmit={handleSubmit} className="space-y-6">
 				{/* Basic Information */}
-				<fieldset className="space-y-4">
+				<fieldset disabled={saving && isEditMode} className="space-y-4">
 					<legend className="font-mono text-[10px] font-semibold uppercase tracking-widest text-accent-lime">
 						Basic Information
 					</legend>
@@ -229,13 +237,13 @@ export function AddBundleForm({
 					<div className="grid grid-cols-2 gap-4">
 						<div className="space-y-2">
 							<Label
-								htmlFor="bundle-name"
+								htmlFor={nameId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Bundle Name *
 							</Label>
 							<Input
-								id="bundle-name"
+								id={nameId}
 								value={name}
 								onChange={(e) => {
 									setName(e.target.value);
@@ -249,13 +257,13 @@ export function AddBundleForm({
 
 						<div className="space-y-2">
 							<Label
-								htmlFor="bundle-website"
+								htmlFor={websiteId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Website URL{isEditMode && isAdmin ? " *" : ""}
 							</Label>
 							<Input
-								id="bundle-website"
+								id={websiteId}
 								value={websiteUrl}
 								onChange={(e) => {
 									setWebsiteUrl(e.target.value);
@@ -315,7 +323,7 @@ export function AddBundleForm({
 
 				{/* Pricing Tiers - always shown in edit mode */}
 				{(showDetails || isEditMode) && (
-					<fieldset className="space-y-4">
+					<fieldset disabled={saving && isEditMode} className="space-y-4">
 						<div className="flex items-center justify-between">
 							<legend
 								className={`font-mono text-[10px] font-semibold uppercase tracking-widest ${validationErrors.tiers ? "text-destructive" : "text-accent-lime"}`}

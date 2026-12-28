@@ -26,7 +26,13 @@ import {
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import {
+	AdminTabButton,
+	failureMessage,
+	useAdminActions,
+} from "./AdminActions";
 import { NewsXProfilePicks, type XProfilePost } from "./NewsXProfilePicks";
+import { editItem, moveItem } from "./optimisticNews";
 
 type ItemState = "inbox" | "approved" | "discarded";
 
@@ -237,16 +243,40 @@ function FailureBanners() {
 }
 
 /** The verdict buttons. Every state offers the two moves it is not already in. */
-function Verdicts({ item }: { item: ItemRow }) {
-	const setItemState = useMutation(api.news.setItemState);
-	const move = (state: ItemState) => setItemState({ itemId: item._id, state });
+type GroupArgs = { key: string; limit: number };
+function Verdicts({ item, group }: { item: ItemRow; group?: GroupArgs }) {
+	const { run, drafts } = useAdminActions();
+	const draft = drafts[item._id];
+	const disabled = !!(draft?.saving || draft?.error || draft?.topicError);
+	const setItemState = useMutation(api.news.setItemState).withOptimisticUpdate(
+		moveItem,
+	);
+	const move = (state: ItemState) =>
+		run(
+			item.headline,
+			() => setItemState({ itemId: item._id, state }),
+			(client) => {
+				const list = group
+					? client.watchQuery(api.news.listGroupItems, group)
+					: client.watchQuery(api.news.listItems, { state: item.state });
+				const release = list.onUpdate(() => {});
+				const counts = client
+					.watchQuery(api.news.countItems, {})
+					.onUpdate(() => {});
+				return () => {
+					release();
+					counts();
+				};
+			},
+		);
 
 	return (
 		<span className="flex shrink-0 gap-1.5">
 			{item.state !== "approved" ? (
 				<button
 					type="button"
-					onClick={() => move("approved")}
+					disabled={disabled}
+					onClick={(event) => event.detail < 2 && move("approved")}
 					aria-label={`Approve ${item.headline}`}
 					className="inline-flex size-8 cursor-pointer items-center justify-center border-2 border-stroke-subtle text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
 				>
@@ -256,7 +286,8 @@ function Verdicts({ item }: { item: ItemRow }) {
 			{item.state !== "inbox" ? (
 				<button
 					type="button"
-					onClick={() => move("inbox")}
+					disabled={disabled}
+					onClick={(event) => event.detail < 2 && move("inbox")}
 					aria-label={`Return ${item.headline} to the inbox`}
 					className="inline-flex size-8 cursor-pointer items-center justify-center border-2 border-stroke-subtle text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
 				>
@@ -266,7 +297,8 @@ function Verdicts({ item }: { item: ItemRow }) {
 			{item.state !== "discarded" ? (
 				<button
 					type="button"
-					onClick={() => move("discarded")}
+					disabled={disabled}
+					onClick={(event) => event.detail < 2 && move("discarded")}
 					aria-label={`Discard ${item.headline}`}
 					className="inline-flex size-8 cursor-pointer items-center justify-center border-2 border-stroke-subtle text-fg-secondary transition-colors hover:border-red-400 hover:text-red-400"
 				>
@@ -277,37 +309,60 @@ function Verdicts({ item }: { item: ItemRow }) {
 	);
 }
 
-/** The editor, which opens under a row on a tap and never blocks a verdict. */
 function ItemEditor({ item, topics }: { item: ItemRow; topics: Topic[] }) {
+	const { drafts, setDrafts, report, clearError } = useAdminActions();
+	const draft = drafts[item._id] ?? {
+		headline: item.headline,
+		summary: item.summary ?? "",
+	};
+	const { headline, summary, saving, error } = draft;
+	const change = (patch: Partial<typeof draft>) =>
+		setDrafts((prev) => ({ ...prev, [item._id]: { ...draft, ...patch } }));
 	const updateItem = useMutation(api.news.updateItem);
+	const assignTopic = useMutation(api.news.updateItem).withOptimisticUpdate(
+		editItem,
+	);
 	const createTopic = useMutation(api.news.createTopic);
-	const [headline, setHeadline] = useState(item.headline);
-	const [summary, setSummary] = useState(item.summary ?? "");
 	const [saved, setSaved] = useState(false);
-
 	const dirty = headline !== item.headline || summary !== (item.summary ?? "");
-
-	async function save() {
-		await updateItem({ itemId: item._id, headline, summary });
-		setSaved(true);
-		setTimeout(() => setSaved(false), 1500);
-	}
-
-	async function pickTopic(value: string) {
-		if (value === "") {
-			await updateItem({ itemId: item._id, topicId: null });
+	async function save(topic?: string) {
+		if (topic === undefined && !headline.trim()) {
+			change({ error: "An item needs a headline" });
 			return;
 		}
+		clearError();
+		change({ saving: true });
+		try {
+			if (topic !== undefined) {
+				await pickTopic(topic);
+				change({ saving: false, topicError: undefined });
+				return;
+			}
+			await updateItem({ itemId: item._id, headline, summary });
+			setDrafts((prev) => {
+				const next = { ...prev };
+				delete next[item._id];
+				return next;
+			});
+			setSaved(true);
+			setTimeout(() => setSaved(false), 1500);
+		} catch (err) {
+			change({
+				saving: false,
+				[topic === undefined ? "error" : "topicError"]: failureMessage(err),
+			});
+			report(item.headline, err);
+		}
+	}
+	async function pickTopic(value: string) {
+		let topicId = value ? (value as Id<"newsTopics">) : null;
 		if (value === "__new") {
 			const name = window.prompt("New topic name");
 			if (!name?.trim()) return;
-			const topicId = await createTopic({ name: name.trim() });
-			await updateItem({ itemId: item._id, topicId });
-			return;
+			topicId = await createTopic({ name: name.trim() });
 		}
-		await updateItem({ itemId: item._id, topicId: value as Id<"newsTopics"> });
+		await assignTopic({ itemId: item._id, topicId });
 	}
-
 	return (
 		<div className="border-t-2 border-stroke-subtle bg-bg-canvas p-3">
 			<div className="mb-3 flex flex-wrap items-center gap-2 font-mono text-xs text-fg-muted">
@@ -349,16 +404,23 @@ function ItemEditor({ item, topics }: { item: ItemRow; topics: Topic[] }) {
 				</a>
 			</div>
 
+			{(error || draft.topicError) && (
+				<p role="alert" className="text-destructive">
+					{error ?? draft.topicError}
+				</p>
+			)}
 			<input
 				type="text"
 				value={headline}
-				onChange={(e) => setHeadline(e.target.value)}
+				disabled={saving}
+				onChange={(e) => change({ headline: e.target.value })}
 				aria-label="Headline"
 				className="mb-2 w-full border-2 border-stroke-subtle bg-bg-panel px-3 py-2 font-mono text-sm font-semibold text-fg-primary focus:border-accent-lime focus:outline-none"
 			/>
 			<textarea
 				value={summary}
-				onChange={(e) => setSummary(e.target.value)}
+				disabled={saving}
+				onChange={(e) => change({ summary: e.target.value })}
 				rows={3}
 				aria-label="Summary"
 				placeholder="Summary in our own words. The drafting skill fills this in."
@@ -367,7 +429,8 @@ function ItemEditor({ item, topics }: { item: ItemRow; topics: Topic[] }) {
 			<div className="flex flex-wrap items-center gap-3">
 				<select
 					value={item.topicId ?? ""}
-					onChange={(e) => pickTopic(e.target.value)}
+					disabled={saving}
+					onChange={(e) => save(e.target.value)}
 					aria-label="Topic"
 					className="border-2 border-stroke-subtle bg-bg-panel px-3 py-2 font-mono text-xs text-fg-primary focus:border-accent-lime focus:outline-none"
 				>
@@ -381,12 +444,12 @@ function ItemEditor({ item, topics }: { item: ItemRow; topics: Topic[] }) {
 				</select>
 				<button
 					type="button"
-					onClick={save}
-					disabled={!dirty}
+					onClick={() => save()}
+					disabled={!dirty || saving}
 					className="inline-flex cursor-pointer items-center gap-2 border-2 border-stroke-strong px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime disabled:cursor-not-allowed disabled:opacity-40"
 				>
 					<Save className="size-3.5" />
-					{saved ? "Saved" : "Save"}
+					{saving ? "Saving..." : saved ? "Saved" : "Save"}
 				</button>
 			</div>
 		</div>
@@ -398,19 +461,31 @@ function ItemRowView({
 	item,
 	topics,
 	showSource,
+	group,
 }: {
 	item: ItemRow;
 	topics: Topic[];
 	showSource: boolean;
+	group?: GroupArgs;
 }) {
-	const [open, setOpen] = useState(false);
+	const { drafts, setDrafts } = useAdminActions();
+	const [open, setOpen] = useState(!!drafts[item._id]);
 
 	return (
 		<div className="border-t border-stroke-subtle first:border-t-0">
 			<div className="flex items-center gap-3 px-3 py-2">
 				<button
 					type="button"
-					onClick={() => setOpen(!open)}
+					disabled={drafts[item._id]?.saving}
+					onClick={() => {
+						if (open)
+							setDrafts((prev) => {
+								const next = { ...prev };
+								delete next[item._id];
+								return next;
+							});
+						setOpen(!open);
+					}}
 					className="min-w-0 flex-1 cursor-pointer text-left"
 				>
 					<span
@@ -424,7 +499,7 @@ function ItemRowView({
 						{item.summary ? " · drafted" : ""}
 					</span>
 				</button>
-				<Verdicts item={item} />
+				<Verdicts item={item} group={group} />
 			</div>
 			{open ? <ItemEditor item={item} topics={topics} /> : null}
 		</div>
@@ -441,11 +516,13 @@ interface GroupSummary {
 
 /** The rows of one open group, and the button that asks for the next page. */
 function GroupRows({
+	group,
 	rows,
 	total,
 	topics,
 	onMore,
 }: {
+	group: GroupArgs;
 	rows: ItemRow[];
 	total: number;
 	topics: Topic[];
@@ -458,6 +535,7 @@ function GroupRows({
 					key={item._id}
 					item={item}
 					topics={topics}
+					group={group}
 					showSource={false}
 				/>
 			))}
@@ -528,6 +606,7 @@ function SourceGroup({
 						</p>
 					) : (
 						<GroupRows
+							group={{ key: group.key, limit }}
 							rows={(items ?? []) as ItemRow[]}
 							total={group.count}
 							topics={topics}
@@ -616,15 +695,14 @@ export function NewsInboxSection() {
 	const [state, setState] = useState<ItemState>("inbox");
 	const topics = useQuery(api.news.listTopics);
 	const counts = useQuery(api.news.countItems);
-
 	return (
 		<>
+			{" "}
 			<QuickAddBar />
 			<FailureBanners />
-
 			<div className="mb-4 flex flex-wrap items-center gap-2">
 				{(["inbox", "approved", "discarded"] as const).map((value) => (
-					<button
+					<AdminTabButton
 						key={value}
 						type="button"
 						onClick={() => setState(value)}
@@ -636,10 +714,9 @@ export function NewsInboxSection() {
 					>
 						{STATE_LABEL[value]}
 						{counts ? ` (${counts[value]})` : ""}
-					</button>
+					</AdminTabButton>
 				))}
 			</div>
-
 			{state === "inbox" ? (
 				<SourceDigest topics={topics ?? []} />
 			) : (

@@ -1,12 +1,13 @@
 import { useMutation, useQuery } from "convex/react";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import {
 	IconUploadField,
 	type IconValue,
 } from "@/components/forms/IconUploadField";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ReviewSave } from "./admin/AdminActions";
 import { Dialog } from "./ui/Dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -81,6 +82,9 @@ export function AddModelForm({
 	isAdmin,
 }: AddModelFormProps) {
 	const createModel = useMutation(api.models.create);
+	const nameId = useId();
+	const websiteId = useId();
+	const review = useContext(ReviewSave);
 	const updateModelAdmin = useMutation(api.admin.updateModelFull);
 	const isEditMode = !!editModel;
 	const [name, setName] = useState("");
@@ -169,6 +173,7 @@ export function AddModelForm({
 		}
 
 		setSaving(true);
+		review?.saving(true);
 		setError("");
 
 		try {
@@ -182,6 +187,7 @@ export function AddModelForm({
 					iconUrl: iconValue?.iconUrl?.trim() || undefined,
 					iconStorageId: iconValue?.iconStorageId,
 				});
+
 				onModelUpdated?.(editModel._id);
 			} else {
 				const modelId = await createModel({
@@ -193,6 +199,7 @@ export function AddModelForm({
 				onModelCreated(modelId, name.trim());
 			}
 		} catch (err) {
+			review?.failed(err);
 			let errorMessage = isEditMode
 				? "Failed to update model"
 				: "Failed to create model";
@@ -203,6 +210,7 @@ export function AddModelForm({
 			setError(errorMessage);
 		} finally {
 			setSaving(false);
+			review?.saving(false);
 		}
 	};
 
@@ -229,7 +237,7 @@ export function AddModelForm({
 
 			<form onSubmit={handleSubmit} className="space-y-6">
 				{/* Basic Information */}
-				<fieldset className="space-y-4">
+				<fieldset disabled={saving && isEditMode} className="space-y-4">
 					<legend className="font-mono text-[10px] font-semibold uppercase tracking-widest text-accent-lime">
 						Basic Information
 					</legend>
@@ -266,13 +274,13 @@ export function AddModelForm({
 
 						<div className="space-y-2 col-span-2">
 							<Label
-								htmlFor="model-name"
+								htmlFor={nameId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Model Name *
 							</Label>
 							<Input
-								id="model-name"
+								id={nameId}
 								value={name}
 								onChange={(e) => setName(e.target.value)}
 								placeholder="e.g. GPT 5.4, Claude Opus 4.6"
@@ -286,13 +294,13 @@ export function AddModelForm({
 					{(provider === "Other" || (isEditMode && isAdmin)) && (
 						<div className="space-y-2">
 							<Label
-								htmlFor="model-website"
+								htmlFor={websiteId}
 								className="font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary"
 							>
 								Website URL{isEditMode && isAdmin ? " *" : ""}
 							</Label>
 							<Input
-								id="model-website"
+								id={websiteId}
 								value={websiteUrl}
 								onChange={(e) => {
 									setWebsiteUrl(e.target.value);
@@ -350,7 +358,7 @@ export function AddModelForm({
 				)}
 
 				{(showDetails || isEditMode) && (
-					<fieldset className="space-y-3">
+					<fieldset disabled={saving && isEditMode} className="space-y-3">
 						<legend
 							className={`font-mono text-[10px] font-semibold uppercase tracking-widest ${validationErrors.category ? "text-destructive" : "text-accent-lime"}`}
 						>

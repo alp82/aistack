@@ -1,6 +1,6 @@
 import { useConvex, useMutation } from "convex/react";
 import { Check, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import {
 	IconUploadField,
 	type IconValue,
@@ -14,6 +14,7 @@ import { submissionError, TOOL_LIMIT_MESSAGE } from "@/lib/toolSubmission";
 import type { DraftTool } from "@/lib/toolTiers";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ReviewSave } from "./admin/AdminActions";
 import { Dialog } from "./ui/Dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -72,7 +73,7 @@ interface AddToolFormProps {
 	onToolUpdated?: (toolId: Id<"tools">) => void;
 	isAdmin?: boolean;
 	editingSuggestion?: boolean;
-	onSuggestionUpdated?: (data: SuggestionFormData) => void;
+	onSuggestionUpdated?: (data: SuggestionFormData) => void | Promise<void>;
 }
 
 export function AddToolForm({
@@ -89,6 +90,7 @@ export function AddToolForm({
 	const websiteId = useId();
 	const convex = useConvex();
 	const createTool = useMutation(api.tools.create);
+	const review = useContext(ReviewSave);
 	const updateToolAdmin = useMutation(api.admin.updateToolFull);
 	const [name, setName] = useState("");
 	const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -185,6 +187,7 @@ export function AddToolForm({
 		}
 		setError("");
 		setSaving(true);
+		review?.saving(true);
 
 		const formattedTiers =
 			showDetails || isEditMode
@@ -201,7 +204,7 @@ export function AddToolForm({
 
 		try {
 			if (editingSuggestion && onSuggestionUpdated) {
-				onSuggestionUpdated({
+				await onSuggestionUpdated({
 					name: name.trim(),
 					categories: selectedCategories,
 					websiteUrl: websiteUrl.trim() || undefined,
@@ -224,6 +227,7 @@ export function AddToolForm({
 					iconStorageId: iconValue?.iconStorageId,
 					tiers: formattedTiers,
 				});
+
 				onToolUpdated?.(editTool._id);
 			} else {
 				const tool = {
@@ -242,6 +246,7 @@ export function AddToolForm({
 				} else onToolCreated(await createTool(tool), tool.name);
 			}
 		} catch (err) {
+			review?.failed(err);
 			setError(
 				submissionError(
 					err,
@@ -250,6 +255,7 @@ export function AddToolForm({
 			);
 		} finally {
 			setSaving(false);
+			review?.saving(false);
 		}
 	};
 
@@ -282,7 +288,7 @@ export function AddToolForm({
 
 			<form onSubmit={handleSubmit} className="space-y-6">
 				{/* Basic Information */}
-				<fieldset className="space-y-4">
+				<fieldset disabled={saving && isEditMode} className="space-y-4">
 					<legend className="font-mono text-[10px] font-semibold uppercase tracking-widest text-accent-lime">
 						Basic Information
 					</legend>
@@ -377,7 +383,7 @@ export function AddToolForm({
 				{(showDetails || isEditMode) && (
 					<>
 						{/* Categories */}
-						<fieldset className="space-y-3">
+						<fieldset disabled={saving && isEditMode} className="space-y-3">
 							<legend
 								className={`font-mono text-[10px] font-semibold uppercase tracking-widest ${validationErrors.categories ? "text-destructive" : "text-accent-lime"}`}
 							>
@@ -411,7 +417,7 @@ export function AddToolForm({
 						</fieldset>
 
 						{/* Pricing Tiers */}
-						<fieldset className="space-y-4">
+						<fieldset disabled={saving && isEditMode} className="space-y-4">
 							<div className="flex items-center justify-between">
 								<legend
 									className={`font-mono text-[10px] font-semibold uppercase tracking-widest ${validationErrors.tiers ? "text-destructive" : "text-accent-lime"}`}
@@ -608,7 +614,7 @@ interface AddToolModalProps {
 	onToolUpdated?: (toolId: Id<"tools">) => void;
 	isAdmin?: boolean;
 	editingSuggestion?: boolean;
-	onSuggestionUpdated?: (data: SuggestionFormData) => void;
+	onSuggestionUpdated?: (data: SuggestionFormData) => void | Promise<void>;
 }
 
 export function AddToolModal({
@@ -636,8 +642,8 @@ export function AddToolModal({
 				}}
 				isAdmin={isAdmin}
 				editingSuggestion={editingSuggestion}
-				onSuggestionUpdated={(data) => {
-					onSuggestionUpdated?.(data);
+				onSuggestionUpdated={async (data) => {
+					await onSuggestionUpdated?.(data);
 					onClose();
 				}}
 			/>

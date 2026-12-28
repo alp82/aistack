@@ -1,4 +1,5 @@
 import type { OptimisticLocalStore } from "convex/browser";
+import type { FunctionArgs } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -108,38 +109,154 @@ export function dismissFlags(
 	);
 }
 
+const qualityCounts = [
+	api.admin.getQualityTabCount,
+	api.admin.getPendingReviewCount,
+];
+type StackArgs = { stackId: Id<"stacks"> };
+
+export function approveStack(
+	store: OptimisticLocalStore,
+	{ stackId }: StackArgs,
+) {
+	const rows = store.getQuery(api.admin.getHiddenStacks, {});
+	if (!rows) return;
+	const remaining = rows.filter((row) => row._id !== stackId);
+	if (remaining.length === rows.length) return;
+	store.setQuery(api.admin.getHiddenStacks, {}, remaining);
+	decrement(store, qualityCounts, 1);
+}
+
 export function markLowQuality(
 	store: OptimisticLocalStore,
-	args: { stackId: Id<"stacks"> },
+	args: FunctionArgs<typeof api.admin.markStackLowQuality>,
 ) {
-	const stack = store
+	const hidden = store
+		.getQuery(api.admin.getHiddenStacks, {})
+		?.find((row) => row._id === args.stackId);
+	const flagged = store
 		.getQuery(api.admin.getFlaggedStacks, {})
 		?.find((row) => row._id === args.stackId);
-	const lowQuality = store.getQuery(api.admin.getLowQualityStacks, {});
-	if (stack && lowQuality && !lowQuality.some((row) => row._id === stack._id)) {
-		const { firstFlaggedAt: _firstFlaggedAt, ...row } = stack;
+	const stack = hidden ?? flagged;
+	const low = store.getQuery(api.admin.getLowQualityStacks, {});
+	if (stack && low && !low.some((row) => row._id === args.stackId)) {
+		const details = store.getQuery(api.admin.getQualityDetails, {
+			stackId: args.stackId,
+		});
+		const moved = {
+			_id: stack._id,
+			_creationTime: stack._creationTime,
+			name: stack.name,
+			slug: stack.slug,
+			oneLiner: stack.oneLiner,
+			creatorName: flagged?.creatorName ?? details?.creatorName ?? "Unknown",
+			flagCount: flagged?.flagCount ?? 0,
+			publicationHold: hidden ? (true as const) : undefined,
+			updatedAt: Date.now(),
+		};
 		store.setQuery(
 			api.admin.getLowQualityStacks,
 			{},
-			[...lowQuality, { ...row, updatedAt: Date.now() }].sort(
+			[...low, moved].sort((a, b) => b._creationTime - a._creationTime),
+		);
+	}
+	if (args.reject?.length) {
+		const ids = new Set(args.reject.map((t) => t.toolId));
+		for (const { args: params, value } of store.getAllQueries(
+			api.admin.getQualityDetails,
+		)) {
+			if (!value?.tools.some((t) => t.toolId && ids.has(t.toolId))) continue;
+			store.setQuery(api.admin.getQualityDetails, params, {
+				...value,
+				tools: value.tools.map((t) =>
+					t.toolId && ids.has(t.toolId)
+						? { ...t, reviewStatus: "rejected" as const }
+						: t,
+				),
+			});
+		}
+		const pending = store.getQuery(api.admin.getPendingTools, {});
+		if (pending)
+			store.setQuery(
+				api.admin.getPendingTools,
+				{},
+				pending.filter((row) => !ids.has(row._id)),
+			);
+		decrement(
+			store,
+			[api.admin.getReviewTabCount, api.admin.getPendingReviewCount],
+			args.reject.filter(
+				(t) =>
+					t.pending &&
+					(!pending || pending.some((row) => row._id === t.toolId)),
+			).length,
+		);
+	}
+	// A reported hidden stack counts in both queues.
+	approveStack(store, args);
+	dismissFlags(store, args);
+}
+
+export function unmarkLowQuality(store: OptimisticLocalStore, args: StackArgs) {
+	const rows = store.getQuery(api.admin.getLowQualityStacks, {});
+	const stack = rows?.find((row) => row._id === args.stackId);
+	if (!rows || !stack) return;
+	store.setQuery(
+		api.admin.getLowQualityStacks,
+		{},
+		rows.filter((row) => row._id !== args.stackId),
+	);
+	const hidden = store.getQuery(api.admin.getHiddenStacks, {});
+	if (
+		stack.publicationHold &&
+		hidden &&
+		!hidden.some((row) => row._id === args.stackId)
+	) {
+		const { _id, _creationTime, name, slug, oneLiner } = stack;
+		store.setQuery(
+			api.admin.getHiddenStacks,
+			{},
+			[...hidden, { _id, _creationTime, name, slug, oneLiner }].sort(
 				(a, b) => b._creationTime - a._creationTime,
 			),
 		);
+		decrement(store, qualityCounts, -1);
 	}
 	dismissFlags(store, args);
 }
 
-export function unmarkLowQuality(
+export function approveTool(
 	store: OptimisticLocalStore,
-	args: { stackId: Id<"stacks"> },
+	args: { toolId: Id<"tools"> },
 ) {
-	const rows = store.getQuery(api.admin.getLowQualityStacks, {});
-	if (rows)
+	const tool = store
+		.getQuery(api.admin.getPendingTools, {})
+		?.find((row) => row._id === args.toolId);
+	if (!tool) return;
+	const released = new Set(
+		tool.stacks.filter((stack) => stack.held).map((stack) => stack.slug),
+	);
+	removePendingTool(store, args);
+	if (!released.size) return;
+	decrement(store, qualityCounts, released.size);
+	const hidden = store.getQuery(api.admin.getHiddenStacks, {});
+	if (hidden)
 		store.setQuery(
-			api.admin.getLowQualityStacks,
+			api.admin.getHiddenStacks,
 			{},
-			rows.filter((row) => row._id !== args.stackId),
+			hidden.filter((row) => !released.has(row.slug)),
 		);
-	// The server clears reports as well, so this does not rejoin the flagged queue.
-	dismissFlags(store, args);
+	// A second fast approval may share the same held stacks.
+	const pending = store.getQuery(api.admin.getPendingTools, {});
+	if (pending)
+		store.setQuery(
+			api.admin.getPendingTools,
+			{},
+			pending.map((row) => ({
+				...row,
+				stacks: row.stacks.map((stack) =>
+					released.has(stack.slug) ? { ...stack, held: false } : stack,
+				),
+			})),
+		);
 }

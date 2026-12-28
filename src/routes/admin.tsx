@@ -16,6 +16,7 @@ import {
 	Newspaper,
 } from "lucide-react";
 import { lazy, Suspense, useMemo } from "react";
+import { AdminActions, AdminTabButton } from "@/components/admin/AdminActions";
 import type { EmailSubTab } from "@/components/admin/AdminEmailTab";
 import type { NewsSubTab } from "@/components/admin/AdminNewsTab";
 import { coerceEnum } from "@/lib/searchParams";
@@ -70,7 +71,7 @@ type AdminTab =
 	| "syncs";
 
 export const ADMIN_SEARCH_DEFAULTS = {
-	tab: "review" as AdminTab,
+	tab: "quality" as AdminTab,
 	view: "templates" as EmailSubTab,
 	news: "inbox" as NewsSubTab,
 };
@@ -92,7 +93,7 @@ export const Route = createFileRoute("/admin")({
 				"import",
 				"syncs",
 			] as const,
-			"review",
+			"quality",
 		),
 		view: coerceEnum(
 			search.view,
@@ -131,7 +132,7 @@ function LivingUsers({
 	const data = useQuery(api.measured.listSyncedUsers);
 	if (!data) return null;
 	return (
-		<button
+		<AdminTabButton
 			type="button"
 			onClick={onClick}
 			className={`ml-auto border-b-2 py-4 font-mono text-xs uppercase tracking-wide transition-colors -mb-[2px] ${
@@ -143,7 +144,7 @@ function LivingUsers({
 			<span className="font-bold text-accent-lime">{data.living}</span> living
 			{" · "}
 			{data.everSynced} ever synced
-		</button>
+		</AdminTabButton>
 	);
 }
 
@@ -178,7 +179,6 @@ function AdminPage() {
 		[navigate],
 	);
 
-	// Tab order is fixed: review, import, quality, views, email, news.
 	const tabs: Array<{
 		key: AdminTab;
 		label: string;
@@ -187,6 +187,13 @@ function AdminPage() {
 		patch?: Partial<typeof ADMIN_SEARCH_DEFAULTS>;
 	}> = [
 		{
+			key: "quality",
+			label: "Quality",
+			icon: Flag,
+			count: qualityCount,
+			patch: { view: ADMIN_SEARCH_DEFAULTS.view },
+		},
+		{
 			key: "review",
 			label: "Review",
 			icon: ClipboardCheck,
@@ -194,13 +201,6 @@ function AdminPage() {
 			patch: { view: ADMIN_SEARCH_DEFAULTS.view },
 		},
 		{ key: "import", label: "Import", icon: Download, count: importCount },
-		{
-			key: "quality",
-			label: "Quality",
-			icon: Flag,
-			count: qualityCount,
-			patch: { view: ADMIN_SEARCH_DEFAULTS.view },
-		},
 		{ key: "views", label: "Views", icon: ChartNoAxesColumn },
 		{ key: "email", label: "Email", icon: Mail },
 		{ key: "news", label: "News", icon: Newspaper, count: newsCount },
@@ -222,64 +222,66 @@ function AdminPage() {
 
 	return (
 		<div className="min-h-screen bg-bg-canvas">
-			{/* Tab Navigation */}
-			<div className="border-b-2 border-stroke-strong bg-bg-panel">
-				<div className="mx-auto max-w-6xl px-4 sm:px-6">
-					<div className="flex items-center gap-1">
-						{tabs.map(({ key, label, icon: Icon, count, patch }) => (
-							<button
-								key={key}
-								type="button"
-								onClick={() => setSearch({ tab: key, ...patch })}
-								className={`inline-flex items-center gap-2 border-b-2 px-6 py-4 font-mono text-sm font-semibold uppercase tracking-wide transition-colors -mb-[2px] ${
-									tab === key
-										? "border-accent-lime text-accent-lime"
-										: "border-transparent text-fg-muted hover:text-fg-primary"
-								}`}
-							>
-								<Icon className="size-4" />
-								{label}
-								{count ? (
-									<span className="inline-flex h-5 min-w-5 items-center justify-center bg-accent-lime px-1 font-mono text-xs font-bold text-bg-canvas">
-										{count}
-									</span>
-								) : null}
-							</button>
-						))}
-						<LivingUsers
-							active={tab === "syncs"}
-							onClick={() => setSearch({ tab: "syncs" })}
-						/>
-					</div>
-				</div>
-			</div>
-
-			{/* Tab Content */}
-			<Suspense
-				fallback={
-					<div className="mx-auto max-w-6xl px-4 py-12 font-mono text-sm text-fg-muted sm:px-6">
-						Loading...
+			<AdminActions
+				navigation={
+					<div className="border-b-2 border-stroke-strong bg-bg-panel">
+						<div className="mx-auto max-w-6xl px-4 sm:px-6">
+							<div className="flex items-center gap-1 overflow-x-auto">
+								{tabs.map(({ key, label, icon: Icon, count, patch }) => (
+									<AdminTabButton
+										key={key}
+										type="button"
+										onClick={() => setSearch({ tab: key, ...patch })}
+										className={`inline-flex items-center gap-2 border-b-2 px-6 py-4 font-mono text-sm font-semibold uppercase tracking-wide transition-colors -mb-[2px] ${
+											tab === key
+												? "border-accent-lime text-accent-lime"
+												: "border-transparent text-fg-muted hover:text-fg-primary"
+										}`}
+									>
+										<Icon className="size-4" />
+										{label}
+										{count ? (
+											<span className="inline-flex h-5 min-w-5 items-center justify-center bg-accent-lime px-1 font-mono text-xs font-bold text-bg-canvas">
+												{count}
+											</span>
+										) : null}
+									</AdminTabButton>
+								))}
+								<LivingUsers
+									active={tab === "syncs"}
+									onClick={() => setSearch({ tab: "syncs" })}
+								/>
+							</div>
+						</div>
 					</div>
 				}
 			>
-				{tab === "review" && <AdminReviewTab />}
-				{tab === "quality" && <AdminQualityTab />}
-				{tab === "email" && (
-					<AdminEmailTab
-						view={view}
-						onViewChange={(v) => setSearch({ view: v })}
-					/>
-				)}
-				{tab === "views" && <AdminViewsTab />}
-				{tab === "import" && <AdminImportTab />}
-				{tab === "news" && (
-					<AdminNewsTab
-						view={news}
-						onViewChange={(v) => setSearch({ news: v })}
-					/>
-				)}
-				{tab === "syncs" && <AdminSyncedUsersTab />}
-			</Suspense>
+				<Suspense
+					fallback={
+						<div className="mx-auto max-w-6xl px-4 py-12 font-mono text-sm text-fg-muted sm:px-6">
+							Loading...
+						</div>
+					}
+				>
+					{tab === "review" && <AdminReviewTab />}
+					{tab === "quality" && <AdminQualityTab />}
+					{tab === "email" && (
+						<AdminEmailTab
+							view={view}
+							onViewChange={(v) => setSearch({ view: v })}
+						/>
+					)}
+					{tab === "views" && <AdminViewsTab />}
+					{tab === "import" && <AdminImportTab />}
+					{tab === "news" && (
+						<AdminNewsTab
+							view={news}
+							onViewChange={(v) => setSearch({ news: v })}
+						/>
+					)}
+					{tab === "syncs" && <AdminSyncedUsersTab />}
+				</Suspense>
+			</AdminActions>
 		</div>
 	);
 }

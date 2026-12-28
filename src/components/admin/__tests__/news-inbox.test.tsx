@@ -26,14 +26,19 @@ import {
 import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewsInboxSection } from "@/components/admin/NewsInboxSection";
+import { AdminActions } from "../AdminActions";
 
 const queryMock = vi.fn();
 const mutationMock = vi.fn();
 const actionMock = vi.fn();
 
 vi.mock("convex/react", () => ({
+	useConvex: () => undefined,
 	useQuery: (ref: unknown, args?: unknown) => queryMock(ref, args),
-	useMutation: (ref: unknown) => mutationMock(ref),
+	useMutation: (ref: unknown) => {
+		const fn = mutationMock(ref) ?? vi.fn();
+		return Object.assign(fn, { withOptimisticUpdate: () => fn });
+	},
 	useAction: (ref: unknown) => actionMock(ref),
 }));
 
@@ -94,7 +99,11 @@ function setup(fixture: Fixture = {}) {
 		return undefined;
 	});
 	mutationMock.mockImplementation(() => vi.fn().mockResolvedValue(null));
-	return render(<NewsInboxSection />);
+	return render(
+		<AdminActions>
+			<NewsInboxSection />
+		</AdminActions>,
+	);
 }
 
 describe("the source digest", () => {

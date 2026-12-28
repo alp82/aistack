@@ -2,8 +2,8 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { Brain, Check, Download, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import { ItemIcon } from "../ItemIcon";
+import { retain, useAdminActions } from "./AdminActions";
 import {
 	removeAllPendingModels,
 	removePendingModel,
@@ -15,7 +15,9 @@ import {
  */
 export function AdminImportTab() {
 	const log = useQuery(api.modelImport.readLog, { limit: 200 });
-	const [actionError, setActionError] = useState<string | null>(null);
+	const { run, savingId } = useAdminActions();
+	const decide = (name: string, action: () => Promise<unknown>) =>
+		run(name, action, retain(api.admin.getPendingModels));
 	const pendingModels = useQuery(api.admin.getPendingModels);
 	const runNow = useAction(api.modelImport.runNow);
 	const approveModel = useMutation(api.admin.approveModel).withOptimisticUpdate(
@@ -47,39 +49,9 @@ export function AdminImportTab() {
 		}
 	};
 
-	const handleApprove = async (modelId: Id<"models">) => {
-		setActionError(null);
-		try {
-			await approveModel({ modelId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to approve model.",
-			);
-		}
-	};
-
-	const handleReject = async (modelId: Id<"models">) => {
-		setActionError(null);
-		try {
-			await rejectModel({ modelId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to reject model.",
-			);
-		}
-	};
-
 	return (
 		<div className="py-12 sm:py-16">
 			<div className="mx-auto max-w-6xl px-4 sm:px-6">
-				{actionError && (
-					<p
-						role="alert"
-						className="mx-auto max-w-6xl px-4 py-4 font-mono text-sm text-destructive"
-					>
-						{actionError}
-					</p>
-				)}
 				<div className="mb-8 flex flex-wrap items-center justify-between gap-4">
 					<div>
 						<h2 className="font-mono text-xl font-bold uppercase tracking-wide text-fg-primary">
@@ -119,16 +91,8 @@ export function AdminImportTab() {
 						{pendingModels && pendingModels.length > 0 ? (
 							<button
 								type="button"
-								onClick={() => {
-									setActionError(null);
-									void approveAll({}).catch((error) =>
-										setActionError(
-											error instanceof Error
-												? error.message
-												: "Failed to approve models.",
-										),
-									);
-								}}
+								disabled={pendingModels.some((m) => m._id === savingId)}
+								onClick={() => decide("Pending models", () => approveAll({}))}
 								className="ml-4 inline-flex items-center gap-1.5 border-2 border-accent-lime px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide text-accent-lime transition-colors hover:bg-accent-lime hover:text-accent-lime-contrast"
 							>
 								<Check className="size-3.5" />
@@ -176,7 +140,13 @@ export function AdminImportTab() {
 									<div className="flex gap-2">
 										<button
 											type="button"
-											onClick={() => handleApprove(model._id)}
+											disabled={savingId === model._id}
+											onClick={(event) =>
+												event.detail < 2 &&
+												decide(model.name, () =>
+													approveModel({ modelId: model._id }),
+												)
+											}
 											className="inline-flex items-center gap-1.5 border-2 border-accent-lime bg-accent-lime px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide text-accent-lime-contrast transition-colors hover:bg-accent-lime/90"
 										>
 											<Check className="size-3.5" />
@@ -184,7 +154,13 @@ export function AdminImportTab() {
 										</button>
 										<button
 											type="button"
-											onClick={() => handleReject(model._id)}
+											disabled={savingId === model._id}
+											onClick={(event) =>
+												event.detail < 2 &&
+												decide(model.name, () =>
+													rejectModel({ modelId: model._id }),
+												)
+											}
 											className="inline-flex items-center gap-1.5 border border-stroke-subtle px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary transition-colors hover:border-destructive hover:text-destructive"
 										>
 											<X className="size-3.5" />

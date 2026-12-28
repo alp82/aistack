@@ -4,6 +4,8 @@ import { useId, useState } from "react";
 import { RelativeTime } from "@/components/RelativeTime";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { useAdminActions } from "./AdminActions";
+import { editSource, deleteSource as removeSource } from "./optimisticNews";
 
 // The classes of the re-serving table in docs/specs/news-pipeline.md. Only the
 // three the feed lane can produce are offered. Hacker News and X arrive through
@@ -24,6 +26,7 @@ const LICENSE_OPTIONS = [
 type LicenseValue = (typeof LICENSE_OPTIONS)[number]["value"];
 
 function AddSource() {
+	const [adding, setAdding] = useState(false);
 	const createSource = useMutation(api.news.createSource);
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
@@ -34,11 +37,14 @@ function AddSource() {
 		e.preventDefault();
 		setError(null);
 		try {
+			setAdding(true);
 			await createSource({ name, url, kind: "feed", licenseClass });
 			setName("");
 			setUrl("");
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not add that");
+		} finally {
+			setAdding(false);
 		}
 	}
 
@@ -81,11 +87,11 @@ function AddSource() {
 					</select>
 					<button
 						type="submit"
-						disabled={!name.trim() || !url.trim()}
+						disabled={adding || !name.trim() || !url.trim()}
 						className="inline-flex cursor-pointer items-center justify-center gap-2 border-2 border-accent-lime bg-accent-lime px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-bg-canvas transition-colors hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<Plus className="size-3.5" />
-						Add
+						{adding ? "Adding..." : "Add"}
 					</button>
 				</div>
 			</div>
@@ -111,21 +117,24 @@ function AddSource() {
 function PointsGate({
 	source,
 }: {
-	source: { _id: Id<"newsSources">; minPoints?: number };
+	source: { name: string; _id: Id<"newsSources">; minPoints?: number };
 }) {
-	const setSourceMinPoints = useMutation(api.news.setSourceMinPoints);
+	const { report } = useAdminActions();
+	const setSourceMinPoints = useMutation(
+		api.news.setSourceMinPoints,
+	).withOptimisticUpdate(editSource);
 	const inputId = useId();
-	const [value, setValue] = useState(String(source.minPoints ?? 20));
+	const value = source.minPoints ?? 20;
 	const [error, setError] = useState<string | null>(null);
 
 	async function save(next: string) {
-		setValue(next);
 		const points = Number(next);
 		if (!Number.isInteger(points) || points < 0) return;
 		setError(null);
 		try {
 			await setSourceMinPoints({ sourceId: source._id, minPoints: points });
 		} catch (err) {
+			report(source.name, err);
 			setError(err instanceof Error ? err.message : "Could not save that");
 		}
 	}
@@ -148,8 +157,12 @@ function PointsGate({
 
 export function NewsSourcesSection() {
 	const sources = useQuery(api.news.listSources);
-	const setSourceEnabled = useMutation(api.news.setSourceEnabled);
-	const deleteSource = useMutation(api.news.deleteSource);
+	const setSourceEnabled = useMutation(
+		api.news.setSourceEnabled,
+	).withOptimisticUpdate(editSource);
+	const deleteSource = useMutation(api.news.deleteSource).withOptimisticUpdate(
+		removeSource,
+	);
 	const collectNow = useAction(api.news.collectNow);
 	const scrapeNow = useAction(api.newsScrapers.scrapeNow);
 	const resetBaseline = useAction(api.newsScrapers.resetBaseline);
@@ -191,9 +204,11 @@ export function NewsSourcesSection() {
 		}
 	}
 
+	const [resetting, setResetting] = useState<string>();
+	const { run } = useAdminActions();
 	async function remove(sourceId: Id<"newsSources">, name: string) {
 		if (!window.confirm(`Delete ${name}? Its collected items stay.`)) return;
-		await deleteSource({ sourceId });
+		await run(name, () => deleteSource({ sourceId }));
 	}
 
 	async function forgetBaseline(
@@ -206,7 +221,10 @@ export function NewsSourcesSection() {
 			)
 		)
 			return;
-		await resetBaseline({ sourceId });
+		setResetting(sourceId);
+		await run(name, () => resetBaseline({ sourceId })).finally(() =>
+			setResetting(undefined),
+		);
 	}
 
 	return (
@@ -292,11 +310,14 @@ export function NewsSourcesSection() {
 								<div className="ml-auto flex gap-2">
 									<button
 										type="button"
-										onClick={() =>
-											setSourceEnabled({
-												sourceId: source._id,
-												enabled: !source.enabled,
-											})
+										onClick={(event) =>
+											event.detail < 2 &&
+											run(source.name, () =>
+												setSourceEnabled({
+													sourceId: source._id,
+													enabled: !source.enabled,
+												}),
+											)
 										}
 										className="inline-flex cursor-pointer items-center gap-2 border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted transition-colors hover:border-accent-lime hover:text-accent-lime"
 									>
@@ -310,16 +331,21 @@ export function NewsSourcesSection() {
 									{source.scraperSlug ? (
 										<button
 											type="button"
+											disabled={!!resetting}
 											onClick={() => forgetBaseline(source._id, source.name)}
 											className="inline-flex cursor-pointer items-center gap-2 border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted transition-colors hover:border-accent-lime hover:text-accent-lime"
 										>
 											<Undo2 className="size-3.5" />
-											Reset baseline
+											{resetting === source._id
+												? "Resetting..."
+												: "Reset baseline"}
 										</button>
 									) : (
 										<button
 											type="button"
-											onClick={() => remove(source._id, source.name)}
+											onClick={(event) =>
+												event.detail < 2 && remove(source._id, source.name)
+											}
 											className="inline-flex cursor-pointer items-center gap-2 border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted transition-colors hover:border-red-400 hover:text-red-400"
 										>
 											<Trash2 className="size-3.5" />

@@ -3,6 +3,8 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { useAdminActions } from "./AdminActions";
+import { editTopic } from "./optimisticNews";
 
 /**
  * The topic list. Flat, owner-managed, and it starts empty on purpose: topics
@@ -10,34 +12,40 @@ import type { Id } from "../../../convex/_generated/dataModel";
  * capture file (#204).
  */
 export function NewsTopicsSection() {
+	const { run } = useAdminActions();
 	const topics = useQuery(api.news.listTopicsWithCounts);
+	const [adding, setAdding] = useState(false);
 	const createTopic = useMutation(api.news.createTopic);
-	const renameTopic = useMutation(api.news.renameTopic);
-	const deleteTopic = useMutation(api.news.deleteTopic);
+	const renameTopic = useMutation(api.news.renameTopic).withOptimisticUpdate(
+		editTopic,
+	);
+	const deleteTopic = useMutation(api.news.deleteTopic).withOptimisticUpdate(
+		editTopic,
+	);
 	const [name, setName] = useState("");
 	const [error, setError] = useState<string | null>(null);
 
+	const failure = (err: unknown) =>
+		setError(err instanceof Error ? err.message : "Could not update topic.");
 	async function add(e: React.FormEvent) {
 		e.preventDefault();
 		if (!name.trim()) return;
 		setError(null);
-		await createTopic({ name: name.trim() });
-		setName("");
+		setAdding(true);
+		try {
+			await createTopic({ name: name.trim() });
+			setName("");
+		} catch (err) {
+			failure(err);
+		} finally {
+			setAdding(false);
+		}
 	}
 
 	async function rename(topicId: Id<"newsTopics">, current: string) {
 		const next = window.prompt("Topic name", current);
 		if (!next?.trim() || next.trim() === current) return;
-		await renameTopic({ topicId, name: next.trim() });
-	}
-
-	async function remove(topicId: Id<"newsTopics">) {
-		setError(null);
-		try {
-			await deleteTopic({ topicId });
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "Could not delete that");
-		}
+		await run(current, () => renameTopic({ topicId, name: next.trim() }));
 	}
 
 	return (
@@ -55,11 +63,11 @@ export function NewsTopicsSection() {
 				/>
 				<button
 					type="submit"
-					disabled={!name.trim()}
+					disabled={adding || !name.trim()}
 					className="inline-flex cursor-pointer items-center justify-center gap-2 border-2 border-accent-lime bg-accent-lime px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-bg-canvas transition-colors hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
 				>
 					<Plus className="size-3.5" />
-					Add
+					{adding ? "Adding..." : "Add"}
 				</button>
 			</form>
 
@@ -99,7 +107,10 @@ export function NewsTopicsSection() {
 								</button>
 								<button
 									type="button"
-									onClick={() => remove(topic._id)}
+									onClick={(event) =>
+										event.detail < 2 &&
+										run(topic.name, () => deleteTopic({ topicId: topic._id }))
+									}
 									className="inline-flex cursor-pointer items-center gap-2 border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted transition-colors hover:border-red-400 hover:text-red-400"
 								>
 									<Trash2 className="size-3.5" />

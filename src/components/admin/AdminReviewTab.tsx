@@ -9,7 +9,9 @@ import { AddBundleModal, type BundleData } from "../AddBundleModal";
 import { AddModelForm, type ModelData } from "../AddModelModal";
 import { AddToolModal, type ToolData } from "../AddToolModal";
 import { Dialog } from "../ui/Dialog";
+import { ReviewSave, retain, useAdminActions } from "./AdminActions";
 import {
+	approveTool as approvePending,
 	removePendingBundle,
 	removePendingModel,
 	removePendingSuggestion,
@@ -19,13 +21,13 @@ import {
 export function AdminReviewTab() {
 	const pendingTools = useQuery(api.admin.getPendingTools);
 	const pendingBundles = useQuery(api.admin.getPendingBundles);
-	const [actionError, setActionError] = useState<string | null>(null);
+	const { run, report, clearError, savingId, setSavingId } = useAdminActions();
 	const pendingModels = useQuery(api.admin.getPendingModels);
 	const pendingEditSuggestions = useQuery(
 		api.admin.getPendingToolEditSuggestions,
 	);
 	const approveTool = useMutation(api.admin.approveTool).withOptimisticUpdate(
-		removePendingTool,
+		approvePending,
 	);
 	const rejectTool = useMutation(api.admin.rejectTool).withOptimisticUpdate(
 		removePendingTool,
@@ -56,118 +58,30 @@ export function AdminReviewTab() {
 	const [editingModel, setEditingModel] = useState<ModelData | null>(null);
 	const [editingBundle, setEditingBundle] = useState<BundleData | null>(null);
 
-	const handleApproveTool = async (toolId: Id<"tools">) => {
-		setActionError(null);
-		try {
-			await approveTool({ toolId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to approve tool.",
-			);
-		}
+	const editing = editingTool ?? editingModel ?? editingBundle;
+	const editingId = editingSuggestionId ?? editing?._id;
+	const close = () => {
+		setEditingTool(null);
+		setEditingSuggestionId(null);
+		setEditingModel(null);
+		setEditingBundle(null);
 	};
-
-	const handleRejectTool = async (toolId: Id<"tools">) => {
-		setActionError(null);
-		try {
-			await rejectTool({ toolId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to reject tool.",
-			);
-		}
+	const cancel = () => {
+		if (!savingId) close();
 	};
-
-	const handleApproveBundle = async (bundleId: Id<"bundles">) => {
-		setActionError(null);
-		try {
-			await approveBundle({ bundleId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to approve bundle.",
-			);
-		}
-	};
-
-	const handleRejectBundle = async (bundleId: Id<"bundles">) => {
-		setActionError(null);
-		try {
-			await rejectBundle({ bundleId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to reject bundle.",
-			);
-		}
-	};
-
-	const handleApproveModel = async (modelId: Id<"models">) => {
-		setActionError(null);
-		try {
-			await approveModel({ modelId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to approve model.",
-			);
-		}
-	};
-
-	const handleRejectModel = async (modelId: Id<"models">) => {
-		setActionError(null);
-		try {
-			await rejectModel({ modelId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error ? error.message : "Failed to reject model.",
-			);
-		}
-	};
-
-	const handleApproveEditSuggestion = async (
-		suggestionId: Id<"toolEditSuggestions">,
-	) => {
-		setActionError(null);
-		try {
-			await approveEditSuggestion({ suggestionId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error
-					? error.message
-					: "Failed to approve edit suggestion.",
-			);
-		}
-	};
-
-	const handleRejectEditSuggestion = async (
-		suggestionId: Id<"toolEditSuggestions">,
-	) => {
-		setActionError(null);
-		try {
-			await rejectEditSuggestion({ suggestionId });
-		} catch (error) {
-			setActionError(
-				error instanceof Error
-					? error.message
-					: "Failed to reject edit suggestion.",
-			);
-		}
-	};
-
 	return (
-		<>
-			{actionError && (
-				<p
-					role="alert"
-					className="mx-auto max-w-6xl px-4 py-4 font-mono text-sm text-destructive"
-				>
-					{actionError}
-				</p>
-			)}
+		<ReviewSave.Provider
+			value={{
+				saving: (busy) => {
+					if (busy) clearError();
+					setSavingId(busy ? editingId : undefined);
+				},
+				failed: (err) => report(editing?.name ?? "Review", err),
+			}}
+		>
 			<AddToolModal
 				open={!!editingTool}
-				onClose={() => {
-					setEditingTool(null);
-					setEditingSuggestionId(null);
-				}}
+				onClose={cancel}
 				onToolCreated={() => {}}
 				editTool={editingTool || undefined}
 				onToolUpdated={() => {
@@ -203,13 +117,9 @@ export function AdminReviewTab() {
 				}}
 			/>
 
-			<Dialog
-				open={!!editingModel}
-				onClose={() => setEditingModel(null)}
-				size="lg"
-			>
+			<Dialog open={!!editingModel} onClose={cancel} size="lg">
 				<AddModelForm
-					onCancel={() => setEditingModel(null)}
+					onCancel={cancel}
 					onModelCreated={() => {}}
 					editModel={editingModel || undefined}
 					onModelUpdated={() => setEditingModel(null)}
@@ -219,7 +129,7 @@ export function AdminReviewTab() {
 
 			<AddBundleModal
 				open={!!editingBundle}
-				onClose={() => setEditingBundle(null)}
+				onClose={cancel}
 				onBundleCreated={() => {}}
 				editBundle={editingBundle || undefined}
 				onBundleUpdated={() => setEditingBundle(null)}
@@ -345,7 +255,17 @@ export function AdminReviewTab() {
 										<div className="flex gap-3">
 											<button
 												type="button"
-												onClick={() => handleApproveTool(tool._id)}
+												disabled={
+													editingId === tool._id || savingId === tool._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														tool.name,
+														() => approveTool({ toolId: tool._id }),
+														retain(api.admin.getPendingTools),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-green-600"
 											>
 												<Check className="size-3.5" />
@@ -353,7 +273,17 @@ export function AdminReviewTab() {
 											</button>
 											<button
 												type="button"
-												onClick={() => handleRejectTool(tool._id)}
+												disabled={
+													editingId === tool._id || savingId === tool._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														tool.name,
+														() => rejectTool({ toolId: tool._id }),
+														retain(api.admin.getPendingTools),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-destructive-fill bg-destructive-fill px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-destructive-foreground transition-colors hover:bg-destructive-fill/90"
 											>
 												<X className="size-3.5" />
@@ -446,18 +376,19 @@ export function AdminReviewTab() {
 											<button
 												type="button"
 												onClick={() => {
+													if (!suggestion.originalTool) return;
 													setEditingSuggestionId(suggestion._id);
 													setEditingTool({
-														_id: suggestion.originalTool!._id,
+														_id: suggestion.originalTool._id,
 														name: suggestion.suggestedName,
 														categories: suggestion.suggestedCategories,
 														websiteUrl: suggestion.suggestedWebsiteUrl,
 														iconStorageId:
 															suggestion.suggestedIconStorageId ??
-															suggestion.originalTool!.iconStorageId,
+															suggestion.originalTool.iconStorageId,
 														iconUrl:
 															suggestion.suggestedIconUrl ??
-															suggestion.originalTool!.iconUrl,
+															suggestion.originalTool.iconUrl,
 														tiers: suggestion.suggestedTiers.map((t, i) => ({
 															tierId: `tier-${i + 1}`,
 															name: t.name,
@@ -618,9 +549,9 @@ export function AdminReviewTab() {
 											Suggested Pricing Tiers
 										</h4>
 										<div className="space-y-2">
-											{suggestion.suggestedTiers.map((tier, idx) => (
+											{suggestion.suggestedTiers.map((tier) => (
 												<div
-													key={idx}
+													key={JSON.stringify(tier)}
 													className="flex items-center justify-between border border-stroke-subtle bg-bg-panel-muted p-3"
 												>
 													<span className="font-mono text-sm font-medium text-fg-primary">
@@ -658,8 +589,20 @@ export function AdminReviewTab() {
 										<div className="flex gap-3">
 											<button
 												type="button"
-												onClick={() =>
-													handleApproveEditSuggestion(suggestion._id)
+												disabled={
+													editingId === suggestion._id ||
+													savingId === suggestion._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														suggestion.suggestedName,
+														() =>
+															approveEditSuggestion({
+																suggestionId: suggestion._id,
+															}),
+														retain(api.admin.getPendingToolEditSuggestions),
+													)
 												}
 												className="inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-green-600"
 											>
@@ -668,8 +611,20 @@ export function AdminReviewTab() {
 											</button>
 											<button
 												type="button"
-												onClick={() =>
-													handleRejectEditSuggestion(suggestion._id)
+												disabled={
+													editingId === suggestion._id ||
+													savingId === suggestion._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														suggestion.suggestedName,
+														() =>
+															rejectEditSuggestion({
+																suggestionId: suggestion._id,
+															}),
+														retain(api.admin.getPendingToolEditSuggestions),
+													)
 												}
 												className="inline-flex items-center gap-2 border-2 border-destructive-fill bg-destructive-fill px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-destructive-foreground transition-colors hover:bg-destructive-fill/90"
 											>
@@ -836,7 +791,17 @@ export function AdminReviewTab() {
 										<div className="flex gap-3">
 											<button
 												type="button"
-												onClick={() => handleApproveBundle(bundle._id)}
+												disabled={
+													editingId === bundle._id || savingId === bundle._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														bundle.name,
+														() => approveBundle({ bundleId: bundle._id }),
+														retain(api.admin.getPendingBundles),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-green-600"
 											>
 												<Check className="size-3.5" />
@@ -844,7 +809,17 @@ export function AdminReviewTab() {
 											</button>
 											<button
 												type="button"
-												onClick={() => handleRejectBundle(bundle._id)}
+												disabled={
+													editingId === bundle._id || savingId === bundle._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														bundle.name,
+														() => rejectBundle({ bundleId: bundle._id }),
+														retain(api.admin.getPendingBundles),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-destructive-fill bg-destructive-fill px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-destructive-foreground transition-colors hover:bg-destructive-fill/90"
 											>
 												<X className="size-3.5" />
@@ -968,7 +943,17 @@ export function AdminReviewTab() {
 										<div className="flex gap-3">
 											<button
 												type="button"
-												onClick={() => handleApproveModel(model._id)}
+												disabled={
+													editingId === model._id || savingId === model._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														model.name,
+														() => approveModel({ modelId: model._id }),
+														retain(api.admin.getPendingModels),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-green-600"
 											>
 												<Check className="size-3.5" />
@@ -976,7 +961,17 @@ export function AdminReviewTab() {
 											</button>
 											<button
 												type="button"
-												onClick={() => handleRejectModel(model._id)}
+												disabled={
+													editingId === model._id || savingId === model._id
+												}
+												onClick={(event) =>
+													event.detail < 2 &&
+													run(
+														model.name,
+														() => rejectModel({ modelId: model._id }),
+														retain(api.admin.getPendingModels),
+													)
+												}
 												className="inline-flex items-center gap-2 border-2 border-destructive-fill bg-destructive-fill px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-destructive-foreground transition-colors hover:bg-destructive-fill/90"
 											>
 												<X className="size-3.5" />
@@ -1023,6 +1018,6 @@ export function AdminReviewTab() {
 					)}
 				</div>
 			</section>
-		</>
+		</ReviewSave.Provider>
 	);
 }

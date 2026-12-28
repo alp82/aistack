@@ -1,11 +1,14 @@
-import { useMutation, useQueries, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
+import { useConvex, useMutation, useQueries, useQuery } from "convex/react";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { Check, Flag, X } from "lucide-react";
-import { Component, type ReactNode, useId, useState } from "react";
+import { Component, type ReactNode, useEffect, useId, useState } from "react";
 import { PriceDisplay } from "@/components/PriceDisplay";
 import { categoryColor, StackIcon } from "@/features/stack-view/ui";
 import { api } from "../../../convex/_generated/api";
+import { Dialog } from "../ui/Dialog";
+import { retain, useAdminActions } from "./AdminActions";
 import {
+	approveStack as approveHidden,
 	dismissFlags,
 	markLowQuality,
 	unmarkLowQuality,
@@ -68,17 +71,21 @@ function QualityList({
 
 // A missing function during rollout or one failed detail query must leave
 // the list summary and moderation controls usable.
-class CardBoundary extends Component<{ stack: Summary; children: ReactNode }> {
+class CardBoundary extends Component<{
+	fallback?: ReactNode;
+	stack: Summary;
+	children: ReactNode;
+}> {
 	state = { failed: false };
 	static getDerivedStateFromError() {
 		return { failed: true };
 	}
 	render() {
-		return this.state.failed ? (
-			<QualityStackDetails stack={this.props.stack} />
-		) : (
-			this.props.children
-		);
+		return this.state.failed
+			? (this.props.fallback ?? (
+					<QualityStackDetails stack={this.props.stack} />
+				))
+			: this.props.children;
 	}
 }
 
@@ -87,7 +94,13 @@ function CardDetails({ stack }: { stack: Summary }) {
 	return <QualityStackDetails stack={{ ...stack, ...details }} />;
 }
 
-function QualityStackDetails({ stack }: { stack: Summary & Partial<Details> }) {
+function QualityStackDetails({
+	stack,
+	checkbox,
+}: {
+	checkbox?: (tool: Details["tools"][number]) => ReactNode;
+	stack: Summary & Partial<Details>;
+}) {
 	const [expanded, setExpanded] = useState(false);
 	const descriptionId = useId();
 	const text = [stack.oneLiner, stack.description].filter(Boolean).join("\n");
@@ -183,7 +196,7 @@ function QualityStackDetails({ stack }: { stack: Summary & Partial<Details> }) {
 					{stack.tools.map((tool) => (
 						<li
 							key={tool.slug}
-							className="inline-flex max-w-full items-center gap-2 border border-stroke-subtle py-1 pr-2 pl-1 text-fg-primary"
+							className="inline-flex max-w-full flex-wrap items-center gap-2 border border-stroke-subtle py-1 pr-2 pl-1 text-fg-primary"
 						>
 							<StackIcon
 								name={tool.name}
@@ -192,6 +205,7 @@ function QualityStackDetails({ stack }: { stack: Summary & Partial<Details> }) {
 								className="size-5 border-0 p-0 text-xs"
 							/>
 							<span className="min-w-0">{tool.name}</span>
+							{checkbox?.(tool)}
 							{tool.reviewStatus && tool.reviewStatus !== "approved" && (
 								<span
 									className={
@@ -211,8 +225,200 @@ function QualityStackDetails({ stack }: { stack: Summary & Partial<Details> }) {
 	);
 }
 
+type Usage = Map<string, number>;
+type MarkArgs = FunctionArgs<typeof api.admin.markStackLowQuality>;
+type CardProps = {
+	stack: Summary;
+	usage: Usage;
+	mark: (args: MarkArgs) => void;
+	secondary: ReactNode;
+	flagged?: boolean;
+};
+
+function ModerationCard({
+	stack,
+	details,
+	usage,
+	mark,
+	secondary,
+	flagged,
+}: CardProps & { details?: Details | null }) {
+	const { choices: byStack, setChoices, savingId } = useAdminActions();
+	const choices = byStack[stack._id] ?? {};
+	const [confirmation, setConfirmation] = useState<string | null>(null);
+	const candidates = (details?.tools ?? []).flatMap((tool) => {
+		const { toolId } = tool;
+		if (!toolId || toolId === savingId || tool.reviewStatus === "rejected")
+			return [];
+		const count = usage.get(tool.slug);
+		const others = count ? count - 1 : null;
+		const pending = tool.reviewStatus === "pending";
+		const checked = choices[toolId] ?? (pending && others === 0);
+		return [{ toolId, others, pending, checked, name: tool.name }];
+	});
+	const selected = candidates.filter((t) => t.checked);
+	const risky = selected.filter((t) => !t.pending || t.others !== 0);
+	const snapshot = JSON.stringify(selected);
+	const label = selected.length
+		? `Mark Low Quality + reject ${selected.length} tool${selected.length === 1 ? "" : "s"}`
+		: "Mark Low Quality";
+	function submit() {
+		setConfirmation(null);
+		const reject = selected.map(({ toolId, pending, others }) => ({
+			toolId,
+			pending,
+			others,
+		}));
+		mark({ stackId: stack._id, ...(reject.length ? { reject } : {}) });
+	}
+	const button = (
+		<button
+			type="button"
+			className={
+				flagged
+					? "cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-orange-500 bg-orange-500 px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-white transition-colors hover:bg-orange-600"
+					: "border-2 border-orange-400 px-4 py-2 text-orange-400 hover:bg-orange-400/10"
+			}
+			onClick={(event) => {
+				if (event.detail > 1) return;
+				if (risky.length) setConfirmation(snapshot);
+				else submit();
+			}}
+		>
+			{flagged && <Flag className="hidden size-3.5 sm:block" />}
+			{label}
+		</button>
+	);
+	return (
+		<>
+			<QualityStackDetails
+				stack={{ ...stack, ...details }}
+				checkbox={(tool) => {
+					const candidate = candidates.find((t) => t.toolId === tool.toolId);
+					const count = usage.get(tool.slug);
+					return (
+						<>
+							{candidate && (
+								<input
+									className="accent-orange-400"
+									type="checkbox"
+									aria-label={`Reject ${tool.name}`}
+									checked={candidate.checked}
+									onChange={() =>
+										setChoices((prev) => ({
+											...prev,
+											[stack._id]: {
+												...prev[stack._id],
+												[candidate.toolId]: !candidate.checked,
+											},
+										}))
+									}
+								/>
+							)}
+							<span className="text-fg-muted">
+								{count
+									? `${count - 1} other stack${count === 2 ? "" : "s"}`
+									: "Usage unknown"}
+							</span>
+						</>
+					);
+				}}
+			/>
+			<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
+				{flagged ? button : secondary}
+				{flagged ? secondary : button}
+			</div>
+			{confirmation === snapshot && (
+				<Dialog
+					open
+					size="sm"
+					scrollable
+					title="Reject these tools?"
+					onClose={() => setConfirmation(null)}
+				>
+					<p className="text-sm text-fg-secondary">
+						Rejecting these tools can affect other stacks.
+					</p>
+					<ul className="my-4 list-inside list-disc font-mono text-sm">
+						{risky.map((t) => (
+							<li key={t.toolId}>
+								{t.name}
+								{!t.pending ? " (approved)" : ""}
+								{t.others === null
+									? " (usage unknown)"
+									: t.others
+										? ` (${t.others} other stack${t.others === 1 ? "" : "s"})`
+										: ""}
+							</li>
+						))}
+					</ul>
+					<div className="flex flex-wrap gap-3 font-mono text-xs">
+						<button
+							type="button"
+							className="border border-stroke-strong p-2"
+							onClick={() => setConfirmation(null)}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className="bg-orange-500 p-2 text-white"
+							onClick={(e) => e.detail < 2 && submit()}
+						>
+							{label}
+						</button>
+					</div>
+				</Dialog>
+			)}
+		</>
+	);
+}
+function LoadedCard(props: CardProps) {
+	const details = useQuery(api.admin.getQualityDetails, {
+		stackId: props.stack._id,
+	});
+	return <ModerationCard {...props} details={details} />;
+}
+function ReviewCard(props: CardProps) {
+	return (
+		<CardBoundary stack={props.stack} fallback={<ModerationCard {...props} />}>
+			<LoadedCard {...props} />
+		</CardBoundary>
+	);
+}
 export function AdminQualityTab() {
-	const approveStack = useMutation(api.admin.approveStack);
+	const client = useConvex();
+	const { run, choices, setChoices, usageRevision, refreshUsage } =
+		useAdminActions();
+	const [snapshot, setSnapshot] = useState<{
+		revision: number;
+		usage: Usage;
+	}>();
+	const usage =
+		snapshot?.revision === usageRevision
+			? snapshot.usage
+			: new Map<string, number>();
+	useEffect(() => {
+		let current = true;
+		void client
+			.query(api.admin.getQualityUsage, {})
+			.then((rows) => {
+				if (current && rows)
+					setSnapshot({
+						revision: usageRevision,
+						usage: new Map(rows.map((row) => [row.slug, row.count])),
+					});
+			})
+			.catch(() => {
+				/* Unknown usage stays unchecked. */
+			});
+		return () => {
+			current = false;
+		};
+	}, [client, usageRevision]);
+	const approveStack = useMutation(api.admin.approveStack).withOptimisticUpdate(
+		approveHidden,
+	);
 	const markStackLowQuality = useMutation(
 		api.admin.markStackLowQuality,
 	).withOptimisticUpdate(markLowQuality);
@@ -223,27 +429,32 @@ export function AdminQualityTab() {
 		api.admin.unmarkStackLowQuality,
 	).withOptimisticUpdate(unmarkLowQuality);
 
-	const [error, setError] = useState<string | null>(null);
-	const runAction = async (action: () => Promise<unknown>) => {
-		setError(null);
-		try {
-			await action();
-		} catch (error) {
-			setError(
-				error instanceof Error ? error.message : "Could not update stack.",
-			);
-		}
-	};
+	async function runAction(
+		stack: Summary,
+		action: () => Promise<unknown>,
+		rejected = false,
+	) {
+		const submittedChoices = choices[stack._id];
+		const ok = await run(
+			stack.name,
+			action,
+			retain(
+				api.admin.getHiddenStacks,
+				api.admin.getFlaggedStacks,
+				api.admin.getLowQualityStacks,
+			),
+		);
+		if (ok)
+			setChoices((prev) => {
+				if (prev[stack._id] !== submittedChoices) return prev;
+				const next = { ...prev };
+				delete next[stack._id];
+				return next;
+			});
+		if (!ok || rejected) refreshUsage((n) => n + 1);
+	}
 	return (
 		<>
-			{error && (
-				<p
-					role="alert"
-					className="mx-auto max-w-6xl px-4 py-4 font-mono text-sm text-destructive"
-				>
-					{error}
-				</p>
-			)}
 			<section className="mx-auto max-w-6xl px-4 pt-12 sm:px-6">
 				<h2 className="mb-6 text-2xl font-bold text-fg-primary">
 					Hidden stacks
@@ -261,29 +472,31 @@ export function AdminQualityTab() {
 							key={stack._id}
 							className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 						>
-							<CardBoundary stack={stack}>
-								<CardDetails stack={stack} />
-							</CardBoundary>
-							<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
-								<button
-									type="button"
-									className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
-									onClick={() =>
-										runAction(() => approveStack({ stackId: stack._id }))
-									}
-								>
-									Approve
-								</button>
-								<button
-									type="button"
-									className="border-2 border-orange-400 px-4 py-2 text-orange-400 hover:bg-orange-400/10"
-									onClick={() =>
-										runAction(() => markStackLowQuality({ stackId: stack._id }))
-									}
-								>
-									Mark Low Quality
-								</button>
-							</div>
+							<ReviewCard
+								stack={stack}
+								usage={usage}
+								mark={(args) =>
+									runAction(
+										stack,
+										() => markStackLowQuality(args),
+										!!args.reject?.length,
+									)
+								}
+								secondary={
+									<button
+										type="button"
+										className="bg-accent-lime px-4 py-2 text-accent-lime-contrast hover:bg-accent-lime-strong"
+										onClick={(event) =>
+											event.detail < 2 &&
+											runAction(stack, () =>
+												approveStack({ stackId: stack._id }),
+											)
+										}
+									>
+										Approve
+									</button>
+								}
+							/>
 						</div>
 					)}
 				</QualityList>
@@ -314,35 +527,33 @@ export function AdminQualityTab() {
 									key={stack._id}
 									className="border-2 border-orange-400/40 bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 								>
-									<CardBoundary stack={stack}>
-										<CardDetails stack={stack} />
-									</CardBoundary>
-									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
-										<button
-											type="button"
-											onClick={() =>
-												runAction(() =>
-													markStackLowQuality({ stackId: stack._id }),
-												)
-											}
-											className="cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-orange-500 bg-orange-500 px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-white transition-colors hover:bg-orange-600"
-										>
-											<Flag className="hidden size-3.5 sm:block" />
-											Mark Low Quality
-										</button>
-										<button
-											type="button"
-											onClick={() =>
-												runAction(() =>
-													dismissStackFlags({ stackId: stack._id }),
-												)
-											}
-											className="cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-stroke-strong px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
-										>
-											<X className="hidden size-3.5 sm:block" />
-											Dismiss Flags
-										</button>
-									</div>
+									<ReviewCard
+										stack={stack}
+										usage={usage}
+										mark={(args) =>
+											runAction(
+												stack,
+												() => markStackLowQuality(args),
+												!!args.reject?.length,
+											)
+										}
+										flagged
+										secondary={
+											<button
+												type="button"
+												onClick={(event) =>
+													event.detail < 2 &&
+													runAction(stack, () =>
+														dismissStackFlags({ stackId: stack._id }),
+													)
+												}
+												className="cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-stroke-strong px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
+											>
+												<X className="hidden size-3.5 sm:block" />
+												Dismiss Flags
+											</button>
+										}
+									/>
 								</div>
 							)}
 						</QualityList>
@@ -382,8 +593,9 @@ export function AdminQualityTab() {
 									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
 										<button
 											type="button"
-											onClick={() =>
-												runAction(() =>
+											onClick={(event) =>
+												event.detail < 2 &&
+												runAction(stack, () =>
 													unmarkStackLowQuality({ stackId: stack._id }),
 												)
 											}

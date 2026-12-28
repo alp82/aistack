@@ -87,12 +87,12 @@ describe("admin validateSearch", () => {
 		});
 	});
 	it("falls back on invalid tab / view / news", () => {
-		expect(validateAdmin({ tab: "bogus" }).tab).toBe("review");
+		expect(validateAdmin({ tab: "bogus" }).tab).toBe("quality");
 		expect(validateAdmin({ view: "nope" }).view).toBe("templates");
 		expect(validateAdmin({ news: "nope" }).news).toBe("inbox");
 	});
-	it("defaults are review / templates / inbox", () => {
-		expect(validateAdmin({}).tab).toBe("review");
+	it("defaults are quality / templates / inbox", () => {
+		expect(validateAdmin({}).tab).toBe("quality");
 		expect(validateAdmin({}).view).toBe("templates");
 		expect(validateAdmin({}).news).toBe("inbox");
 	});

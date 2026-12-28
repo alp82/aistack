@@ -138,6 +138,7 @@ function AdminIconsPage() {
 											<td className="px-4 py-2 text-right">
 												<Link
 													to="/admin"
+													search={{ tab: "review" }}
 													hash={`${row.kind}-${row.slug}`}
 													className="inline-flex items-center gap-1.5 border border-stroke-subtle px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
 													title={`Open ${row.kind} review for ${row.name}`}

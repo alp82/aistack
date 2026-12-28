@@ -17,14 +17,19 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewsSourcesSection } from "@/components/admin/NewsSourcesSection";
+import { AdminActions } from "../AdminActions";
 
 const queryMock = vi.fn();
 const mutationMock = vi.fn();
 const actionMock = vi.fn();
 
 vi.mock("convex/react", () => ({
+	useConvex: () => undefined,
 	useQuery: (ref: unknown, args?: unknown) => queryMock(ref, args),
-	useMutation: (ref: unknown) => mutationMock(ref),
+	useMutation: (ref: unknown) => {
+		const fn = mutationMock(ref) ?? vi.fn();
+		return Object.assign(fn, { withOptimisticUpdate: () => fn });
+	},
 	useAction: (ref: unknown) => actionMock(ref),
 }));
 
@@ -67,7 +72,11 @@ function setup(sources: unknown[]) {
 	});
 	mutationMock.mockImplementation(() => vi.fn().mockResolvedValue(null));
 	actionMock.mockImplementation(() => vi.fn().mockResolvedValue([]));
-	return render(<NewsSourcesSection />);
+	return render(
+		<AdminActions>
+			<NewsSourcesSection />
+		</AdminActions>,
+	);
 }
 
 /** The row card, found from the error line it carries. */

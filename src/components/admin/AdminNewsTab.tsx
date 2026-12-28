@@ -1,4 +1,5 @@
 import { Inbox, Mail, Rss, Tags } from "lucide-react";
+import { AdminTabButton } from "./AdminActions";
 import { NewsInboxSection } from "./NewsInboxSection";
 import { NewsletterSection } from "./NewsletterSection";
 import { NewsSourcesSection } from "./NewsSourcesSection";
@@ -24,7 +25,7 @@ export function AdminNewsTab({ view, onViewChange }: AdminNewsTabProps) {
 			<div className="mx-auto max-w-6xl px-4 sm:px-6">
 				<div className="mb-8 flex items-center gap-2 border-b-2 border-stroke-subtle">
 					{SUB_TABS.map(({ id, label, Icon }) => (
-						<button
+						<AdminTabButton
 							key={id}
 							type="button"
 							onClick={() => onViewChange(id)}
@@ -36,7 +37,7 @@ export function AdminNewsTab({ view, onViewChange }: AdminNewsTabProps) {
 						>
 							<Icon className="size-4" />
 							{label}
-						</button>
+						</AdminTabButton>
 					))}
 				</div>
 
