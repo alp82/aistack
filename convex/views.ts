@@ -56,7 +56,7 @@ async function ownerOf(
     if (creator) {
       const stacks = await ctx.db.query('stacks')
         .withIndex('by_creatorId', (q) => q.eq('creatorId', creatorId)).collect()
-      if (stacks.length && !stacks.some(isPublicStack)) return { exists: false, userId: null }
+      if ((stacks.length || creator.profileHold || creator.deletedMarkedStack) && !stacks.some(isPublicStack)) return { exists: false, userId: null }
     }
     return { exists: creator !== null, userId: creator?.userId ?? null }
   }

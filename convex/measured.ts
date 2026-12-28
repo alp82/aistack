@@ -1,3 +1,4 @@
+import { requireCliToken } from './cliTokens'
 import { isPublicStack, releaseHold } from './lib/stackVisibility'
 import {
   foldUsageDays,
@@ -1463,7 +1464,7 @@ async function optInsForStack(
 /** The stack-level half, resolved from a bearer token's bound stack. */
 export const getSyncConfigForStack = internalQuery({
   args: { stackId: v.id('stacks') },
-  returns: v.object({
+  returns: v.union(v.null(), v.object({
     publishCost: v.boolean(),
     reviewKeptPrivate: v.boolean(),
     publishWorkflow: v.boolean(),
@@ -1477,10 +1478,10 @@ export const getSyncConfigForStack = internalQuery({
      * owner said no", which nothing on a machine may override.
      */
     autoSync: v.union(AutoSyncState, v.null()),
-  }),
+  })),
   handler: async (ctx, args) => {
     const stack = await ctx.db.get(args.stackId)
-    if (!stack) throw new Error('Stack not found')
+    if (!stack) return null
     // Absent reads as opted IN: the field records a refusal, and a stack that
     // has never seen the toggle has not refused.
     return {
@@ -1923,8 +1924,7 @@ export const publishForToken = internalMutation({
       throw new Error('Each payload must name a distinct harness')
     }
 
-    const token = await ctx.db.get(args.tokenId)
-    if (!token) throw new Error('Token not found')
+    const token = await requireCliToken(ctx, args.tokenId)
     if (!token.stackId) {
       throw new Error(
         'This machine is not linked to a stack. Run `npx @use-aistack/cli@latest login` again to pick one.'
@@ -2237,8 +2237,7 @@ async function stackAndMachineForToken(
   ctx: QueryCtx,
   tokenId: Id<'cliTokens'>
 ): Promise<{ stack: Doc<'stacks'>; machine: string | undefined }> {
-  const token = await ctx.db.get(tokenId)
-  if (!token) throw new Error('Token not found')
+  const token = await requireCliToken(ctx, tokenId)
   if (!token.stackId) {
     throw new Error(
       'This machine is not linked to a stack. Run `npx @use-aistack/cli@latest login` again to pick one.'

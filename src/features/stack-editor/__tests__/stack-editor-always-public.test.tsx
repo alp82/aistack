@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +90,60 @@ describe("StackEditor always-public controls", () => {
 		expect(
 			screen.queryByRole("button", { name: /unpublish/i }),
 		).not.toBeInTheDocument();
+	});
+
+	it("requires confirmation to delete the saved stack and lets the owner cancel", async () => {
+		const remove = await setupUpdateSpy();
+		render(
+			<StackEditor mode="edit" actor={ACTOR} initialValue={INITIAL_VALUE} />,
+		);
+		const button = screen.getByRole("button", { name: /delete stack/i });
+		fireEvent.click(button);
+		const dialog = () =>
+			within(screen.getByRole("dialog", { name: /delete stack/i }));
+		expect(dialog().getByText(/permanently deletes/i)).toHaveTextContent(
+			/My Stack.*synced usage.*account/,
+		);
+		fireEvent.click(dialog().getByRole("button", { name: /cancel/i }));
+		expect(remove).not.toHaveBeenCalled();
+		fireEvent.click(button);
+		fireEvent.click(dialog().getByRole("button", { name: /delete stack/i }));
+		await waitFor(() =>
+			expect(remove).toHaveBeenCalledWith({ stackId: "stack_test" }),
+		);
+		expect(remove).toHaveBeenCalledOnce();
+	});
+
+	it("Escape cancels stack deletion only before the request starts", async () => {
+		const remove = await setupUpdateSpy();
+		let finish!: () => void;
+		const pending = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		remove.mockReturnValueOnce(pending);
+		render(
+			<StackEditor mode="edit" actor={ACTOR} initialValue={INITIAL_VALUE} />,
+		);
+		const button = screen.getByRole("button", { name: /delete stack/i });
+		button.focus();
+		fireEvent.click(button);
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		fireEvent.keyDown(button, { key: "Escape" });
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(remove).not.toHaveBeenCalled();
+
+		fireEvent.click(button);
+		const dialog = screen.getByRole("dialog");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: /delete stack/i }),
+		);
+		expect(
+			within(dialog).getByRole("button", { name: /cancel/i }),
+		).toBeDisabled();
+		fireEvent.keyDown(document.body, { key: "Escape" });
+		expect(dialog).toBeInTheDocument();
+		expect(remove).toHaveBeenCalledOnce();
+		await act(async () => finish());
 	});
 
 	it("saves a stack with no manual tools and sends no published field", async () => {

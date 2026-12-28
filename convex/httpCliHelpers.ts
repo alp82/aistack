@@ -26,14 +26,9 @@ export const getCreatorByUserId = internalQuery({
   },
 })
 
-
-// `getFirstStackByCreator` was retired here by #38: it silently picked whichever
-// stack the by_creatorId index returned first, which was tolerable only while
-// one-stack-per-creator was assumed. The CLI now uses the stack bound to the
-// bearer token at link time (#33 decision 7).
-
+// Only old, unbound machines may fall back to the creator's first stack.
 export const getStackWithResourcesByCreator = internalQuery({
-  args: { creatorId: v.id('creators') },
+  args: { creatorId: v.id('creators'), stackId: v.optional(v.id('stacks')) },
   returns: v.union(
     v.object({
       name: v.string(),
@@ -44,11 +39,12 @@ export const getStackWithResourcesByCreator = internalQuery({
     v.null()
   ),
   handler: async (ctx, args) => {
-    const stack = await ctx.db
-      .query('stacks')
-      .withIndex('by_creatorId', (q) => q.eq('creatorId', args.creatorId))
-      .first()
-    if (!stack) return null
+    const stack = args.stackId
+      ? await ctx.db.get(args.stackId)
+      : await ctx.db.query('stacks')
+          .withIndex('by_creatorId', (q) => q.eq('creatorId', args.creatorId))
+          .first()
+    if (!stack || stack.creatorId !== args.creatorId) return null
     const resources = await resolveLinkedResources(ctx, 'stack', stack._id)
     return {
       name: stack.name,
@@ -65,13 +61,13 @@ export const upsertStackResources = internalMutation({
     stackId: v.id('stacks'),
     resources: v.array(ResourceInput),
   },
-  returns: v.object({
+  returns: v.union(v.null(), v.object({
     slug: v.string(),
     shortId: v.string(),
-  }),
+  })),
   handler: async (ctx, args) => {
     const stack = await ctx.db.get(args.stackId)
-    if (!stack) throw new Error('Stack not found')
+    if (!stack) return null
     if (stack.creatorId !== args.creatorId) {
       throw new Error('Not authorized to write to this stack')
     }

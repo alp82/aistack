@@ -147,7 +147,7 @@ function Picker({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const sending = useRef(false);
-	const expected = useRef(count);
+	const [attemptId] = useState(() => crypto.randomUUID());
 	const generated = describePicks(picks);
 	const name = draft.name.trim() || generated.name;
 	const oneLiner = draft.oneLiner.trim() || generated.oneLiner;
@@ -227,15 +227,14 @@ function Picker({
 		setBusy(true);
 		try {
 			if (!creatorId) {
-				const intent = crypto.randomUUID();
 				localStorage.setItem(
 					pending,
-					JSON.stringify({ attempt: intent, startedAt: Date.now() }),
+					JSON.stringify({ attempt: attemptId, startedAt: Date.now() }),
 				);
-				await navigate({ to: "/signin-create", search: { finish: intent } });
+				await navigate({ to: "/signin-create", search: { finish: attemptId } });
 				return;
 			}
-			// Keep the same precondition if verification opens two tabs, or the
+			// Keep the same attempt if verification opens two tabs, or the
 			// response is lost after the server commits.
 			const saved = resume ? handoff() : null;
 			if (resume) {
@@ -253,11 +252,7 @@ function Picker({
 					});
 					return;
 				}
-				expected.current = saved.count ?? expected.current;
-				localStorage.setItem(
-					pending,
-					JSON.stringify({ ...saved, creatorId, count: expected.current }),
-				);
+				localStorage.setItem(pending, JSON.stringify({ ...saved, creatorId }));
 			}
 			const payload = selectSavePayload({
 				...draft,
@@ -273,7 +268,7 @@ function Picker({
 			}
 			const result = await create({
 				...payload,
-				expectedStackCount: expected.current,
+				attemptId: saved?.attempt ?? attemptId,
 			});
 			captureStackCreated({ toolCount: picks.length });
 			localStorage.removeItem(key);
@@ -294,6 +289,7 @@ function Picker({
 			setBusy(false);
 		}
 	}, [
+		attemptId,
 		avatar,
 		create,
 		creatorId,
