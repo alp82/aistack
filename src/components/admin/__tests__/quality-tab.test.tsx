@@ -18,7 +18,7 @@ function mount(
 	const client = new ConvexReactClient("http://127.0.0.1:3210");
 	const active = new Set<string>();
 	const mutate = vi.spyOn(client, "mutation").mockResolvedValue(null);
-	vi.spyOn(client, "watchQuery").mockImplementation((query, args) => {
+	vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => {
 		const name = getFunctionName(query);
 		const id =
 			name === "admin:getQualityDetails" ? String(args?.stackId) : null;
