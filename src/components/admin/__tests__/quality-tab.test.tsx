@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { AdminQualityTab } from "../AdminQualityTab";
 
 const backend = vi.hoisted(() => ({
+	queues: {} as Record<string, unknown[]>,
 	hidden: new Error(
 		"Could not find public function for 'admin:getHiddenStacks'",
 	) as unknown,
@@ -13,7 +14,7 @@ vi.mock("convex/react", () => ({
 	useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
 		if (getFunctionName(query) === "admin:getHiddenStacks")
 			throw backend.hidden;
-		return [];
+		return backend.queues[getFunctionName(query)] ?? [];
 	},
 	useQueries: () => ({ hidden: backend.hidden }),
 }));
@@ -86,4 +87,46 @@ it("expands only long descriptions and keeps submitted URLs as plain text", () =
 		screen.getByRole("button", { name: "Show less", expanded: true }),
 	);
 	expect(screen.queryByText(/example.org/)).toBeNull();
+});
+
+it("shows report counts alongside details in both moderation queues during rollout", () => {
+	backend.hidden = [];
+	const card = {
+		_id: "flagged",
+		name: "Reported",
+		slug: "reported-123",
+		flagCount: 2,
+		projectCount: 3,
+		tools: [],
+		description: "Notes ".repeat(45),
+	};
+	backend.queues = {
+		"admin:getFlaggedStacks": [card],
+		"admin:getLowQualityStacks": [
+			{
+				_id: "low",
+				name: "Older row",
+				slug: "older-123",
+				oneLiner: "Old summary",
+				flagCount: 1,
+			},
+		],
+	};
+	render(<AdminQualityTab />);
+	for (const text of [
+		"2 reports",
+		"1 report",
+		"3 projects",
+		"Old summary",
+		"Dismiss Flags",
+		"Remove Low Quality Flag",
+	]) {
+		expect(screen.getByText(text)).toBeInTheDocument();
+	}
+	expect(screen.getByRole("link", { name: "Reported" })).toHaveAttribute(
+		"target",
+		"_blank",
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+	expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
 });

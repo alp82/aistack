@@ -278,3 +278,21 @@ test('hidden cards handle missing catalog rows, plans, pictures and projects', a
   expect(card?.fixedTotal).toBeUndefined()
   expect(card?.avatarUrl).toBeUndefined()
 })
+
+test('flagged and low quality queues keep the same card details and report counts', async () => {
+  const { t, owner, admin } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, { ...input, description: 'Details' })
+  const card = (await admin.query(api.admin.getHiddenStacks))?.[0]
+  await t.run(async ctx => {
+    await ctx.db.insert('stackFlags', { stackId, userId: 'one', createdAt: 20 })
+    await ctx.db.insert('stackFlags', { stackId, userId: 'two', createdAt: 10 })
+  })
+  expect(await owner.query(api.admin.getFlaggedStacks)).toBeNull()
+  expect(await admin.query(api.admin.getFlaggedStacks)).toMatchObject([
+    { ...card, flagCount: 2, firstFlaggedAt: 10 },
+  ])
+  await admin.mutation(api.admin.markStackLowQuality, { stackId })
+  expect(await admin.query(api.admin.getFlaggedStacks)).toEqual([])
+  expect(await owner.query(api.admin.getLowQualityStacks)).toBeNull()
+  expect(await admin.query(api.admin.getLowQualityStacks)).toMatchObject([{ ...card, flagCount: 2 }])
+})

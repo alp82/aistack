@@ -17,11 +17,11 @@ const hiddenQuery = { hidden: { query: api.admin.getHiddenStacks, args: {} } };
 
 const PREVIEW_LENGTH = 180;
 
-type HiddenStack = NonNullable<
+type QualityStack = NonNullable<
 	FunctionReturnType<typeof api.admin.getHiddenStacks>
->[number];
+>[number] & { flagCount?: number };
 
-function HiddenStackDetails({ stack }: { stack: HiddenStack }) {
+function QualityStackDetails({ stack }: { stack: QualityStack }) {
 	const [expanded, setExpanded] = useState(false);
 	const descriptionId = useId();
 	const text = [stack.oneLiner, stack.description].filter(Boolean).join("\n");
@@ -40,6 +40,8 @@ function HiddenStackDetails({ stack }: { stack: HiddenStack }) {
 				<div className="min-w-0 flex-1">
 					<a
 						href={`/stacks/${stack.slug}`}
+						target={stack.flagCount != null ? "_blank" : undefined}
+						rel="noopener noreferrer"
 						className="font-mono font-semibold text-fg-primary underline hover:text-accent-lime"
 					>
 						{stack.name}
@@ -50,6 +52,11 @@ function HiddenStackDetails({ stack }: { stack: HiddenStack }) {
 						</p>
 					)}
 				</div>
+				{stack.flagCount != null && stack.flagCount > 0 && (
+					<span className="border border-orange-400/50 bg-orange-400/10 px-2 py-1 font-mono text-xs font-bold text-orange-400">
+						{stack.flagCount} {stack.flagCount === 1 ? "report" : "reports"}
+					</span>
+				)}
 				{/* Older backends only return the name and one-liner. */}
 				{stack.projectCount != null && (
 					<div className="flex w-full items-center gap-3 font-mono text-xs text-fg-secondary sm:w-auto">
@@ -188,7 +195,7 @@ export function AdminQualityTab() {
 						key={stack._id}
 						className="mb-4 border-2 border-stroke-subtle bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 					>
-						<HiddenStackDetails stack={stack} />
+						<QualityStackDetails stack={stack} />
 						<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4 font-mono text-xs font-semibold">
 							<button
 								type="button"
@@ -233,37 +240,10 @@ export function AdminQualityTab() {
 							{flaggedStacks.map((stack) => (
 								<div
 									key={stack._id}
-									className="border-2 border-orange-400/40 bg-bg-panel p-6"
+									className="border-2 border-orange-400/40 bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 								>
-									<div className="flex items-start justify-between gap-4">
-										<div>
-											<h3 className="font-mono text-lg font-semibold text-fg-primary">
-												{stack.name}
-											</h3>
-											<p className="font-mono text-xs text-fg-muted mt-1">
-												{stack.oneLiner}
-											</p>
-											<p className="font-mono text-xs text-fg-muted mt-1">
-												By {stack.creatorName}
-											</p>
-										</div>
-										<div className="flex items-center gap-2 shrink-0">
-											<span className="border border-orange-400/50 bg-orange-400/10 px-2 py-1 font-mono text-xs font-bold text-orange-400">
-												{stack.flagCount}{" "}
-												{stack.flagCount === 1 ? "report" : "reports"}
-											</span>
-											<a
-												href={`/stacks/${stack.slug}`}
-												target="_blank"
-												rel="noopener noreferrer"
-												className="border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted hover:border-accent-lime hover:text-accent-lime transition-colors"
-											>
-												View
-											</a>
-										</div>
-									</div>
-
-									<div className="flex gap-3 mt-4 pt-4 border-t border-stroke-subtle">
+									<QualityStackDetails stack={stack} />
+									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
 										<button
 											type="button"
 											onClick={() =>
@@ -271,9 +251,9 @@ export function AdminQualityTab() {
 													markStackLowQuality({ stackId: stack._id }),
 												)
 											}
-											className="cursor-pointer inline-flex items-center gap-2 border-2 border-orange-500 bg-orange-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-orange-600"
+											className="cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-orange-500 bg-orange-500 px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-white transition-colors hover:bg-orange-600"
 										>
-											<Flag className="size-3.5" />
+											<Flag className="hidden size-3.5 sm:block" />
 											Mark Low Quality
 										</button>
 										<button
@@ -283,9 +263,9 @@ export function AdminQualityTab() {
 													dismissStackFlags({ stackId: stack._id }),
 												)
 											}
-											className="cursor-pointer inline-flex items-center gap-2 border-2 border-stroke-strong px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
+											className="cursor-pointer inline-flex items-center gap-1 sm:gap-2 border-2 border-stroke-strong px-2 sm:px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-fg-secondary transition-colors hover:border-accent-lime hover:text-accent-lime"
 										>
-											<X className="size-3.5" />
+											<X className="hidden size-3.5 sm:block" />
 											Dismiss Flags
 										</button>
 									</div>
@@ -317,39 +297,10 @@ export function AdminQualityTab() {
 							{lowQualityStacks.map((stack) => (
 								<div
 									key={stack._id}
-									className="border-2 border-stroke-strong bg-bg-panel p-6"
+									className="border-2 border-stroke-strong bg-bg-panel p-4 [overflow-wrap:anywhere] sm:p-6"
 								>
-									<div className="flex items-start justify-between gap-4">
-										<div>
-											<h3 className="font-mono text-lg font-semibold text-fg-primary">
-												{stack.name}
-											</h3>
-											<p className="font-mono text-xs text-fg-muted mt-1">
-												{stack.oneLiner}
-											</p>
-											<p className="font-mono text-xs text-fg-muted mt-1">
-												By {stack.creatorName}
-											</p>
-										</div>
-										<div className="flex items-center gap-2 shrink-0">
-											{stack.flagCount > 0 && (
-												<span className="border border-orange-400/50 bg-orange-400/10 px-2 py-1 font-mono text-xs font-bold text-orange-400">
-													{stack.flagCount}{" "}
-													{stack.flagCount === 1 ? "report" : "reports"}
-												</span>
-											)}
-											<a
-												href={`/stacks/${stack.slug}`}
-												target="_blank"
-												rel="noopener noreferrer"
-												className="border border-stroke-subtle px-3 py-1.5 font-mono text-xs text-fg-muted hover:border-accent-lime hover:text-accent-lime transition-colors"
-											>
-												View
-											</a>
-										</div>
-									</div>
-
-									<div className="flex gap-3 mt-4 pt-4 border-t border-stroke-subtle">
+									<QualityStackDetails stack={stack} />
+									<div className="mt-4 flex flex-wrap gap-3 border-t border-stroke-subtle pt-4">
 										<button
 											type="button"
 											onClick={() =>
@@ -357,9 +308,9 @@ export function AdminQualityTab() {
 													unmarkStackLowQuality({ stackId: stack._id }),
 												)
 											}
-											className="cursor-pointer inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-green-600"
+											className="cursor-pointer inline-flex items-center gap-2 border-2 border-green-500 bg-green-500 px-4 py-2 font-mono text-xs font-semibold sm:uppercase sm:tracking-wide text-white transition-colors hover:bg-green-600"
 										>
-											<Check className="size-3.5" />
+											<Check className="hidden size-3.5 sm:block" />
 											Remove Low Quality Flag
 										</button>
 									</div>
