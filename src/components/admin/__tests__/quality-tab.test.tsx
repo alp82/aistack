@@ -1,34 +1,154 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { expect, it, vi } from "vitest";
 import { AdminQualityTab } from "../AdminQualityTab";
 
-const backend = vi.hoisted(() => ({
-	hidden: new Error(
-		"Could not find public function for 'admin:getHiddenStacks'",
-	) as unknown,
-}));
-vi.mock("convex/react", () => ({
-	useMutation: () => ({ withOptimisticUpdate: () => vi.fn() }),
-	useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
-		if (getFunctionName(query) === "admin:getHiddenStacks")
-			throw backend.hidden;
-		return [];
-	},
-	useQueries: () => ({ hidden: backend.hidden }),
-}));
+const row = (id: string) => ({
+	_id: id,
+	slug: id,
+	name: `Stack ${id}`,
+	oneLiner: `Summary ${id}`,
+});
 
-it("keeps the other queues available during a web-first deploy and recovers when the query lands", () => {
-	const { rerender } = render(<AdminQualityTab />);
-	expect(screen.getByText("Flagged Stacks")).toBeInTheDocument();
-	expect(screen.getByText("Low Quality Stacks")).toBeInTheDocument();
-	expect(screen.getByRole("status")).toHaveTextContent(
-		"temporarily unavailable",
+function mount(
+	results: Record<string, unknown>,
+	details: Record<string, unknown> = {},
+) {
+	const client = new ConvexReactClient("http://127.0.0.1:3210");
+	const active = new Set<string>();
+	const mutate = vi.spyOn(client, "mutation").mockResolvedValue(null);
+	vi.spyOn(client, "watchQuery").mockImplementation((query, args) => {
+		const name = getFunctionName(query);
+		const id =
+			name === "admin:getQualityDetails" ? String(args?.stackId) : null;
+		return {
+			onUpdate: () => {
+				if (id) active.add(id);
+				return () => {
+					if (id) active.delete(id);
+				};
+			},
+			localQueryResult: () => {
+				const value = id ? details[id] : results[name];
+				if (value instanceof Error) throw value;
+				return value;
+			},
+			localQueryLogs: () => undefined,
+			journal: () => undefined,
+		};
+	});
+	render(
+		<ConvexProvider client={client}>
+			<AdminQualityTab />
+		</ConvexProvider>,
 	);
-	expect(screen.queryByText("No hidden stacks awaiting review")).toBeNull();
-	backend.hidden = [{ _id: "stack", name: "Draft", slug: "draft-abc123" }];
-	rerender(<AdminQualityTab />);
-	expect(screen.queryByRole("status")).toBeNull();
-	expect(screen.getByText("Draft")).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+	return { active, mutate };
+}
+
+it("mounts with pending results using the real Convex hooks", () => {
+	expect(mount({}).active.size).toBe(0);
+	expect(screen.getAllByRole("heading")).toHaveLength(3);
+});
+
+it("subscribes only to visible cards and moderates the second group", () => {
+	const { active, mutate } = mount({
+		"admin:getLowQualityStacks": Array.from({ length: 332 }, (_, i) =>
+			row(String(i)),
+		),
+	});
+	expect(active.size).toBe(20);
+	expect(active.has("20")).toBe(false);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Show more low quality stacks" }),
+	);
+	expect(active.size).toBe(40);
+	fireEvent.click(screen.getAllByText("Remove Low Quality Flag")[39]);
+	expect(mutate.mock.calls[0][1]).toEqual({ stackId: "39" });
+});
+
+it("keeps actions and summaries when a detail or list fails", () => {
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const { mutate } = mount(
+			{
+				"admin:getHiddenStacks": [row("a"), row("b")],
+				"admin:getFlaggedStacks": [{ ...row("c"), flagCount: 2 }],
+				"admin:getLowQualityStacks": new Error("Unavailable"),
+			},
+			{
+				a: new Error(
+					"Could not find public function for 'admin:getQualityDetails'",
+				),
+				b: { tools: [], projectCount: 0 },
+				c: new Error("read limit"),
+			},
+		);
+		expect(screen.getByText("Summary a")).toBeInTheDocument();
+		expect(screen.getByText("0 projects")).toBeInTheDocument();
+		expect(screen.getByText("2 reports")).toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"Low quality stacks are temporarily unavailable",
+		);
+		fireEvent.click(screen.getAllByText("Approve")[0]);
+		fireEvent.click(screen.getAllByText("Mark Low Quality")[1]);
+		fireEvent.click(screen.getByText("Dismiss Flags"));
+		expect(
+			mutate.mock.calls.map(([fn, args]) => [getFunctionName(fn), args]),
+		).toEqual([
+			["admin:approveStack", { stackId: "a" }],
+			["admin:markStackLowQuality", { stackId: "b" }],
+			["admin:dismissStackFlags", { stackId: "c" }],
+		]);
+	} finally {
+		log.mockRestore();
+	}
+});
+
+it("expands only long descriptions and labels incomplete readings", () => {
+	mount(
+		{ "admin:getHiddenStacks": [row("a"), row("b")] },
+		{
+			a: {
+				description: `${"More text ".repeat(30)}https://example.org`,
+				tools: [
+					{ name: "Writer", slug: "writer", reviewStatus: "pending" },
+					{ name: "Chat", slug: "chat", reviewStatus: "rejected" },
+				],
+				toolsLimited: true,
+				costPartial: true,
+				fixedTotal: { amount: 20 },
+				projectCount: 2,
+				projectCountLimited: true,
+			},
+			b: { tools: [], description: "Short", projectCount: 1 },
+		},
+	);
+	for (const text of [
+		"pending",
+		"rejected",
+		"2+ tools",
+		"Partial cost",
+		"$20",
+		"2+ projects",
+		"1 project",
+		"No tools listed",
+		"Cost unknown",
+	])
+		expect(screen.getByText(text)).toBeInTheDocument();
+	const toggle = screen.getByRole("button", {
+		name: "Show more",
+		expanded: false,
+	});
+	expect(screen.queryByText(/example.org/)).toBeNull();
+	fireEvent.click(toggle);
+	expect(screen.getByText(/example.org/)).toHaveAttribute(
+		"id",
+		toggle.getAttribute("aria-controls"),
+	);
+	expect(screen.getAllByRole("link")).toHaveLength(2);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Show less", expanded: true }),
+	);
+	expect(screen.queryByText(/example.org/)).toBeNull();
 });

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test'
+import { TransactionMetricsTracker } from 'convex-test/dist/transactionMetrics.js'
 import { expect, test, vi } from 'vitest'
 import { api, internal } from './_generated/api'
 import { ADMIN_EMAILS } from './lib/admin'
@@ -16,7 +17,7 @@ const input = {
 }
 
 async function setup() {
-  const t = convexTest(schema, modules)
+  const t = convexTest({ schema, modules, transactionLimits: true })
   const owner = t.withIdentity({ tokenIdentifier: 'convex|owner' })
   const other = t.withIdentity({ tokenIdentifier: 'convex|other' })
   const admin = t.withIdentity({ email: ADMIN_EMAILS[0] })
@@ -234,6 +235,160 @@ test('guests can check a name without learning pending or rejected status', asyn
     expect(await t.query(api.tools.checkDraft, draft)).toBe('Name unavailable')
     expect(await owner.query(api.tools.checkDraft, draft)).not.toContain('catalog')
   }
+})
+
+test('hidden cards match the stack page price and only expose moderation details to admins', async () => {
+  const { t, owner, admin, creatorId, toolId } = await setup()
+  const avatarUrl = 'https://example.org/avatar.png'
+  const iconUrl = 'https://example.org/tool.png'
+  await t.run(async ctx => {
+    await ctx.db.patch(creatorId, { avatarUrl })
+    await ctx.db.patch(toolId, { iconUrl, websiteUrl: 'https://example.org/spam' })
+  })
+  const stack = await owner.mutation(api.stacks.create, {
+    ...input, description: '<p>More about <a href="https://example.org">this workflow</a></p>',
+    toolSubscriptions: [{
+      ...subscription,
+      price: { pricingType: 'mixed', fixed: { currency: 'USD', amount: 240, period: 'year' } },
+    }],
+  })
+  expect(await t.query(api.admin.getHiddenStacks)).toBeNull()
+  expect(await owner.query(api.admin.getHiddenStacks)).toBeNull()
+  const page = await admin.query(api.stacks.getBySlug, { slug: stack.slug })
+  expect(page?.fixedTotal?.amount).toBe(20)
+  const card = await admin.query(api.admin.getQualityDetails, { stackId: stack._id })
+  expect(card).toMatchObject({
+    creatorName: 'Sam Rivera', avatarUrl, projectCount: 1,
+    description: 'More about this workflow', fixedTotal: page?.fixedTotal,
+    hasUsageComponent: page?.hasUsageComponent,
+  })
+  expect(card?.tools).toEqual([{ name: 'Writer', slug: 'writer', iconUrl, reviewStatus: 'pending' }])
+  await admin.mutation(api.admin.rejectTool, { toolId })
+  expect((await admin.query(api.admin.getQualityDetails, { stackId: stack._id }))?.tools[0].reviewStatus).toBe('rejected')
+})
+
+test('hidden cards handle missing catalog rows, plans, pictures and projects', async () => {
+  const { owner, admin } = await setup()
+  const stack = await owner.mutation(api.stacks.create, {
+    ...input, projects: [],
+    toolSubscriptions: [{ ...subscription, toolSlug: 'gone', price: { pricingType: 'fixed' } }],
+  })
+  const card = await admin.query(api.admin.getQualityDetails, { stackId: stack._id })
+  expect(card?.tools).toEqual([{ name: 'gone', slug: 'gone' }])
+  expect(card?.projectCount).toBe(0)
+  expect(card?.fixedTotal).toBeUndefined()
+  expect(card?.avatarUrl).toBeUndefined()
+})
+
+test('card details require admin access and strip markup even with invalid entities', async () => {
+  const { t, owner, admin } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, {
+    ...input, description: '<p><a href="https://example.org">Text</a> &#1114112; &#xD800;</p>',
+  })
+  expect(await t.query(api.admin.getQualityDetails, { stackId })).toBeNull()
+  expect(await owner.query(api.admin.getQualityDetails, { stackId })).toBeNull()
+  expect((await admin.query(api.admin.getQualityDetails, { stackId }))?.description).toBe('Text � �')
+})
+
+async function measure<T>(read: () => Promise<T>) {
+  const tracker = TransactionMetricsTracker.prototype
+  const ranges = vi.spyOn(tracker, 'trackIndexRange')
+  const docs = vi.spyOn(tracker, 'trackRead')
+  try {
+    const result = await read()
+    const bytes = docs.mock.calls.reduce((sum, [size]) => sum + size, 0)
+    return { result, bytes, reads: docs.mock.calls.length, ranges: ranges.mock.calls.length }
+  } finally {
+    docs.mockRestore()
+    ranges.mockRestore()
+  }
+}
+
+test('332 low quality stacks keep the list light and details isolated per card', async () => {
+  const { t, admin, creatorId } = await setup()
+  const toolSubscriptions = [{ ...subscription, toolSlug: String(subscription.toolSlug) }]
+  await t.run(async ctx => {
+    for (let i = 1; i < 10; i++) {
+      const slug = 'writer' + i
+      await ctx.db.insert('tools', {
+        name: slug, slug, shortId: slug, categories: [], tiers: [], reviewStatus: 'pending', createdAt: 1, updatedAt: 1,
+      })
+      toolSubscriptions.push({ ...subscription, toolSlug: slug })
+    }
+    await ctx.db.insert('bundles', {
+      name: 'Pack', slug: 'pack', shortId: 'pack', toolSlugs: [], reviewStatus: 'approved', createdAt: 1, updatedAt: 1,
+      tiers: [{ tierId: 'pro', name: 'Pro', pricing: {
+        pricingType: 'fixed', fixed: { currency: 'USD', period: 'year', amount: 240 },
+      } }],
+    })
+  })
+  const bundle = { bundleSlug: 'pack', tierId: 'pro' }
+  // Split the 50 KiB project writes across two transactions.
+  for (const start of [0, 166]) {
+    await t.run(async ctx => {
+      for (let i = start; i < start + 166; i++) {
+        const author = i >= 312 ? creatorId : await ctx.db.insert('creators', {
+          name: 'Owner', slug: String(i), verified: false, personalPages: [], projectPages: [], createdAt: 1,
+        })
+        const stackId = await ctx.db.insert('stacks', {
+          creatorId: author, name: 'Desk', slug: 'desk', shortId: String(i), oneLiner: 'Notes',
+          toolSubscriptions, bundleSubscriptions: [bundle, bundle], isLowQuality: true,
+          hasUsageComponent: true, createdAt: i, updatedAt: i,
+        })
+        await ctx.db.insert('projects', {
+          stackId, creatorId: author, name: 'Big', slug: 'big', shortId: String(i), description: 'x'.repeat(50 * 1024),
+          createdAt: 1, updatedAt: 1,
+        })
+      }
+    })
+  }
+  const list = await measure(() => admin.query(api.admin.getLowQualityStacks))
+  expect(list.result).toHaveLength(332)
+  expect(list.bytes).toBeLessThan(2 * 1024 * 1024)
+  const stackId = list.result![0]._id
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('332 low quality stacks, one card', metrics)
+  expect(metrics.ranges).toBe(14)
+  expect(metrics.reads).toBe(14)
+  expect(metrics.bytes).toBeLessThan(64 * 1024)
+  expect(result).toMatchObject({ fixedTotal: { amount: 40 }, costPartial: false, projectCount: 1, projectCountLimited: false })
+  expect(result?.tools).toHaveLength(10)
+}, 15000)
+
+test('oversized project history gives a lower bound and leaves other cards intact', async () => {
+  const { t, owner, admin, creatorId } = await setup()
+  const other = await owner.mutation(api.stacks.create, input)
+  const { _id: stackId } = await owner.mutation(api.stacks.create, { ...input, projects: [] })
+  for (let batch = 0; batch < 3; batch++) {
+    await t.run(async ctx => {
+      for (let i = 0; i < 11; i++) {
+        await ctx.db.insert('projects', {
+          stackId, creatorId, name: 'Big', slug: 'big', shortId: String(i), description: 'x'.repeat(500 * 1024),
+          createdAt: 1, updatedAt: 1,
+        })
+      }
+    })
+  }
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('33 huge projects', metrics)
+  expect(metrics.bytes).toBeLessThan(2 * 1024 * 1024)
+  expect(result).toMatchObject({ projectCount: 2, projectCountLimited: true })
+  expect(await admin.query(api.admin.getQualityDetails, { stackId: other._id }))
+    .toMatchObject({ projectCount: 1, projectCountLimited: false })
+})
+
+test('205 distinct tool slugs and excess bundles are bounded, including misses', async () => {
+  const { admin, owner } = await setup()
+  const { _id: stackId } = await owner.mutation(api.stacks.create, {
+    ...input, projects: [],
+    toolSubscriptions: Array.from({ length: 205 }, (_, i) => ({ ...subscription, toolSlug: 'tool' + i })),
+    bundleSubscriptions: Array.from({ length: 30 }, (_, i) => ({ bundleSlug: 'pack' + i, tierId: 'pro' })),
+  })
+  const { result, ...metrics } = await measure(() => admin.query(api.admin.getQualityDetails, { stackId }))
+  console.log('205 distinct tools, 30 bundles', metrics)
+  expect(metrics.ranges).toBe(51)
+  expect(result?.tools).toHaveLength(32)
+  expect(result).toMatchObject({ toolsLimited: true, costPartial: true })
 })
 
 test('only the owner can delete, and retries preserve a replacement and shared files', async () => {

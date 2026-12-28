@@ -49,12 +49,16 @@ const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ',
 }
 
+function numericEntity(code: number) {
+  return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\uFFFD' : String.fromCodePoint(code)
+}
+
 export function decodeEntities(s: string): string {
   return s
     .replace(/&#x([0-9a-fA-F]+);/g, (_, h) =>
-      String.fromCodePoint(Number.parseInt(h, 16)),
+      numericEntity(Number.parseInt(h, 16)),
     )
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#(\d+);/g, (_, d) => numericEntity(Number(d)))
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, name) => NAMED_ENTITIES[name])
 }
 

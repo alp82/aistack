@@ -42,10 +42,15 @@ function buildFixedTotal(prices: Array<FixedPrice | undefined>) {
   }
 }
 
+export function lookupBundle(ctx: QueryCtx, slug: string) {
+  return ctx.db.query('bundles').withIndex('by_slug', q => q.eq('slug', slug)).first()
+}
+
 export async function calculateStackPricing(
   ctx: QueryCtx,
   toolSubscriptions: ToolSubscriptionLike[],
-  bundleSubscriptions: BundleSubscriptionLike[] = []
+  bundleSubscriptions: BundleSubscriptionLike[] = [],
+  getBundle = (slug: string) => lookupBundle(ctx, slug)
 ) {
   const fixedPrices: Array<FixedPrice | undefined> = []
   let hasUsageComponent = false
@@ -59,11 +64,7 @@ export async function calculateStackPricing(
 
   const bundles = await Promise.all(
     bundleSubscriptions.map((bs) =>
-      ctx.db
-        .query('bundles')
-        .withIndex('by_slug', (q) => q.eq('slug', bs.bundleSlug))
-        .first()
-        .then((bundle) => ({ bs, bundle }))
+      getBundle(bs.bundleSlug).then((bundle) => ({ bs, bundle }))
     )
   )
   for (const { bs, bundle } of bundles) {

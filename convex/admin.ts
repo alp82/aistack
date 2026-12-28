@@ -1,9 +1,12 @@
 import { awaitingReview, isPublicStack, releaseHold } from './lib/stackVisibility'
 import { mutation, query, type QueryCtx } from './_generated/server'
-import { v } from 'convex/values'
-import type { Id } from './_generated/dataModel'
+import { getDocumentSize, v } from 'convex/values'
+import type { Doc, Id } from './_generated/dataModel'
 // @ts-ignore - components will be generated after convex dev restarts
 import { components } from './_generated/api'
+import { stripTags } from './lib/feed'
+import { resolveCreatorAvatarUrl } from './lib/avatar'
+import { calculateStackPricing, lookupBundle } from './stacks'
 import { isAdmin } from './lib/admin'
 import { clearStackReports } from './lib/stackReports'
 import { assertValidIconUrl } from './lib/iconUrl'
@@ -688,6 +691,64 @@ export const rejectToolEditSuggestion = mutation({
       reviewedAt: Date.now(),
       reviewedBy: user?.subject,
     })
+  },
+})
+
+const MAX_TOOLS = 32
+const MAX_BUNDLES = 16
+
+export const getQualityDetails = query({
+  args: { stackId: v.id('stacks') },
+  handler: async (ctx, { stackId }) => {
+    if (!(await isAdmin(ctx))) return null
+    const stack = await ctx.db.get(stackId)
+    if (!stack) return null
+    const creator = await ctx.db.get(stack.creatorId)
+
+    // Bound both the number of lookups (including misses) and the size of
+    // catalog documents. Stop after the document that crosses the budget.
+    let catalogBytes = 4 * 1024 * 1024
+    const tools = []
+    const slugs = new Set(stack.toolSubscriptions.map(sub => sub.toolSlug))
+    for (const slug of slugs) {
+      if (tools.length >= MAX_TOOLS || catalogBytes <= 0) break
+      const tool = await ctx.db.query('tools').withIndex('by_slug', q => q.eq('slug', slug)).first()
+      if (tool) catalogBytes -= getDocumentSize(tool)
+      const icon = tool?.iconStorageId ? await ctx.storage.getUrl(tool.iconStorageId) : null
+      tools.push({ slug, name: tool?.name ?? slug, iconUrl: icon ?? tool?.iconUrl, reviewStatus: tool?.reviewStatus })
+    }
+
+    const bundles = new Map<string, Doc<'bundles'> | null>()
+    const subscriptions = stack.bundleSubscriptions ?? []
+    const bundleSlugs = new Set(subscriptions.map(sub => sub.bundleSlug))
+    for (const slug of bundleSlugs) {
+      if (bundles.size >= MAX_BUNDLES || catalogBytes <= 0) break
+      const bundle = await lookupBundle(ctx, slug)
+      if (bundle) catalogBytes -= getDocumentSize(bundle)
+      bundles.set(slug, bundle)
+    }
+    const pricing = await calculateStackPricing(ctx, stack.toolSubscriptions, subscriptions,
+      async slug => bundles.get(slug) ?? null)
+
+    let projectBytes = 512 * 1024
+    let projectCount = 0
+    for await (const project of ctx.db.query('projects').withIndex('by_stackId', q => q.eq('stackId', stackId))) {
+      projectCount++
+      projectBytes -= getDocumentSize(project)
+      if (projectBytes <= 0) break
+    }
+
+    return {
+      creatorName: creator?.name,
+      avatarUrl: creator ? await resolveCreatorAvatarUrl(ctx, creator) : undefined,
+      description: stack.description ? stripTags(stack.description) : undefined,
+      tools,
+      toolsLimited: tools.length < slugs.size,
+      ...pricing,
+      costPartial: tools.length < slugs.size || bundles.size < bundleSlugs.size,
+      projectCount,
+      projectCountLimited: projectBytes <= 0,
+    }
   },
 })
 
